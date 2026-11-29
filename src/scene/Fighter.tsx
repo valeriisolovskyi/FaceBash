@@ -1,11 +1,17 @@
 import { useFrame, useThree } from '@react-three/fiber'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Vector3 } from 'three'
 import { faceStore, type FaceFitService } from '../face/faceStore'
 import { detectFace } from '../face/landmarker'
 import { DEFAULT_FIGHTER, type FighterDefinition } from '../fighters/definitions'
 import type { FighterMeshData } from '../fighters/procedural/buildFighter'
 import { createFighter } from '../fighters/runtime/createFighter'
 import { loadFighterMeshes } from '../fighters/runtime/loadFighter'
+import { FighterController } from '../game/fighter/FighterController'
+import { ImpactEffects, type ImpactEffectsHandle } from '../game/fighter/ImpactEffects'
+import { attachKeyboard } from '../game/input/keyboard'
+import { playerInput } from '../game/input/InputState'
+import { announceAction, playerState } from '../game/playerState'
 
 type FighterProps = {
   position?: [number, number, number]
@@ -16,10 +22,13 @@ type FighterProps = {
 export const STATUS_EVENT = 'facebash:status'
 const announce = (text: string) => window.dispatchEvent(new CustomEvent(STATUS_EVENT, { detail: text }))
 
-/** Procedurally sculpted, skinned fighter in an idle fighting stance. */
+const IMPACT_COLORS: Record<string, string> = { punch: '#ffd166', uppercut: '#ff8a3d', kick: '#6fd3ff' }
+
+/** Player-controlled, procedurally sculpted fighter. */
 export function Fighter({ position = [0, 0, 0], definition = DEFAULT_FIGHTER }: FighterProps) {
   const [data, setData] = useState<FighterMeshData | null>(null)
   const gl = useThree((s) => s.gl)
+  const impacts = useRef<ImpactEffectsHandle>(null)
 
   useEffect(() => {
     let alive = true
@@ -46,6 +55,27 @@ export function Fighter({ position = [0, 0, 0], definition = DEFAULT_FIGHTER }: 
   const fighter = useMemo(() => (data ? createFighter(data, definition) : null), [data, definition])
   useEffect(() => () => fighter?.dispose(), [fighter])
 
+  // ---- controls -------------------------------------------------------------
+  const controller = useMemo(
+    () => new FighterController({ x: position[0], z: position[2], yaw: 0 }),
+    [], // spawn point is fixed for the controller's lifetime
+  )
+  useEffect(() => attachKeyboard(playerInput), [])
+  useEffect(() => {
+    const tmp = new Vector3()
+    return controller.on((e) => {
+      if (e.type === 'action') announceAction(e.move.label)
+      else if (e.type === 'block') e.active && announceAction('BLOCK')
+      else if (e.type === 'reset') {
+        playerState.resetVersion++
+        announceAction('RESET')
+      } else if (e.type === 'impact' && fighter) {
+        fighter.bones[e.limb].getWorldPosition(tmp)
+        impacts.current?.spawn(tmp, IMPACT_COLORS[e.move.id])
+      }
+    })
+  }, [controller, fighter])
+
   // expose face fitting to the DOM face panel
   useEffect(() => {
     if (!fighter) return
@@ -58,7 +88,23 @@ export function Fighter({ position = [0, 0, 0], definition = DEFAULT_FIGHTER }: 
     return () => faceStore.unregister(service)
   }, [fighter, gl])
 
-  useFrame((state) => fighter?.update(state.clock.elapsedTime))
+  const camDir = useMemo(() => new Vector3(), [])
+  useFrame((state, delta) => {
+    if (!fighter) return
+    const dt = Math.min(delta, 1 / 20) // avoid jumps after tab switches
+    state.camera.getWorldDirection(camDir)
+    const layer = controller.update(dt, playerInput, { x: camDir.x, z: camDir.z })
+    fighter.root.position.set(controller.x, position[1], controller.z)
+    fighter.root.rotation.y = controller.yaw
+    playerState.x = controller.x
+    playerState.z = controller.z
+    fighter.update(state.clock.elapsedTime, layer)
+  })
 
-  return fighter ? <primitive object={fighter.root} position={position} /> : null
+  return (
+    <>
+      {fighter && <primitive object={fighter.root} />}
+      <ImpactEffects ref={impacts} />
+    </>
+  )
 }

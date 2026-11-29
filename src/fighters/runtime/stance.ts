@@ -21,6 +21,30 @@ export interface StanceConfig {
   hands: { L: { pos: V3; pole: V3 }; R: { pos: V3; pole: V3 } }
 }
 
+/** A target for one limb that blends over the stance by weight `w` (0..1). */
+export interface LimbOverride {
+  pos: V3
+  w: number
+}
+
+/**
+ * Per-frame additions on top of the idle stance, produced by gameplay
+ * (movement gait, attacks, block). Hand targets are in chest space, foot
+ * (ankle) targets in fighter-root space, angles in radians.
+ */
+export interface PoseLayer {
+  hipsDrop?: number
+  hipsYaw?: number
+  lean?: number
+  chestYaw?: number
+  hands?: Partial<Record<'L' | 'R', LimbOverride>>
+  feet?: Partial<Record<'L' | 'R', LimbOverride>>
+  /** Walking cycle: phase in radians, amount 0..1 (scales stride + lift). */
+  gait?: { phase: number; amount: number }
+}
+
+const EMPTY_LAYER: PoseLayer = {}
+
 export const FIGHTING_STANCE: StanceConfig = {
   hipsDrop: 0.07,
   hipsYaw: -0.45,
@@ -137,7 +161,7 @@ export class StancePoser {
     return { d2, qL }
   }
 
-  apply(t: number) {
+  apply(t: number, layer: PoseLayer = EMPTY_LAYER) {
     const c = this.cfg
     const b = this.bones
     for (const bone of Object.values(b)) {
@@ -146,12 +170,19 @@ export class StancePoser {
     }
     const bob = 0.5 + 0.5 * Math.sin(t * 2.6)
     const sway = Math.sin(t * 1.3)
+    const gait = layer.gait ?? { phase: 0, amount: 0 }
+    const stepBob = 0.012 * gait.amount * Math.abs(Math.sin(gait.phase))
+    const lean = layer.lean ?? 0
 
-    b.hips.position.y -= c.hipsDrop + 0.014 * bob
+    b.hips.position.y -= c.hipsDrop + 0.014 * bob * (1 - gait.amount) + stepBob + (layer.hipsDrop ?? 0)
     b.hips.position.x += 0.01 * sway
-    b.hips.rotation.set(0.03, c.hipsYaw + 0.02 * sway, 0.01 * sway)
-    b.spine.rotation.set(c.spineLean + 0.01 * bob, c.spineYaw, 0)
-    b.chest.rotation.set(c.chestLean + 0.012 * bob, c.chestYaw - 0.015 * sway, 0)
+    b.hips.rotation.set(0.03, c.hipsYaw + 0.02 * sway + (layer.hipsYaw ?? 0), 0.01 * sway)
+    b.spine.rotation.set(c.spineLean + 0.01 * bob + lean * 0.5 + 0.05 * gait.amount, c.spineYaw, 0)
+    b.chest.rotation.set(
+      c.chestLean + 0.012 * bob + lean * 0.5,
+      c.chestYaw - 0.015 * sway + (layer.chestYaw ?? 0),
+      0,
+    )
     b.shoulder_L.rotation.set(0, -0.14, 0.1)
     b.shoulder_R.rotation.set(0, 0.14, -0.1)
     this.root.updateMatrixWorld(true)
@@ -162,6 +193,14 @@ export class StancePoser {
       const sign = s === 'L' ? 1 : -1
       const m = (v: V3): V3 => [v[0] * sign, v[1], v[2]]
       const target = new Vector3(...f.pos)
+      // walking: alternate feet stride along the facing direction and lift
+      if (gait.amount > 0) {
+        const s2 = Math.sin(gait.phase) * sign
+        target.z += 0.11 * gait.amount * s2
+        target.y += 0.06 * gait.amount * Math.max(0, Math.cos(gait.phase) * sign)
+      }
+      const ov = layer.feet?.[s]
+      if (ov && ov.w > 0) target.lerp(new Vector3(...ov.pos), ov.w)
       const pole = new Vector3(Math.sin(f.yaw) + 0.3 * sign, 0, Math.cos(f.yaw))
       this.solveLimb(
         b[`upperLeg_${s}`],
@@ -181,7 +220,10 @@ export class StancePoser {
       const sign = s === 'L' ? 1 : -1
       const m = (v: V3): V3 => [v[0] * sign, v[1], v[2]]
       const lift = 0.008 * Math.sin(t * 2.6 + (s === 'L' ? 0.6 : 0))
-      const target = b.chest.localToWorld(new Vector3(h.pos[0], h.pos[1] + lift, h.pos[2]))
+      const local = new Vector3(h.pos[0], h.pos[1] + lift, h.pos[2])
+      const ov = layer.hands?.[s]
+      if (ov && ov.w > 0) local.lerp(new Vector3(...ov.pos), ov.w)
+      const target = b.chest.localToWorld(local)
       this.root.worldToLocal(target)
       const pole = new Vector3(...h.pole).applyQuaternion(chestQ)
       const { d2, qL } = this.solveLimb(

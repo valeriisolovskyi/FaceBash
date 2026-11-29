@@ -1,8 +1,9 @@
 import { ContactShadows, Grid, OrbitControls } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
-import { useEffect } from 'react'
-import { PMREMGenerator, type PerspectiveCamera } from 'three'
+import { useEffect, useRef } from 'react'
+import { PMREMGenerator, type DirectionalLight, type PerspectiveCamera } from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { CameraFollow, FollowPlayer, KeyLightFollow } from './CameraRig'
 import { Fighter } from './Fighter'
 
 /** Dev-only: exposes camera + controls on window.__facebash for debugging. */
@@ -51,7 +52,10 @@ function ResponsiveCamera() {
   return null
 }
 
+const KEY_OFFSET: [number, number, number] = [4, 8, 5]
+
 export function Arena() {
+  const keyLight = useRef<DirectionalLight>(null)
   return (
     <>
       <color attach="background" args={['#0d0f14']} />
@@ -62,8 +66,10 @@ export function Arena() {
 
       {/* Lighting: soft fill + key light that casts shadows + colored rims */}
       <hemisphereLight args={['#bcd4ff', '#20242e', 0.6]} />
+      <KeyLightFollow light={keyLight} offset={KEY_OFFSET} />
       <directionalLight
-        position={[4, 8, 5]}
+        ref={keyLight}
+        position={KEY_OFFSET}
         intensity={2.2}
         castShadow
         shadow-mapSize={[2048, 2048]}
@@ -93,20 +99,24 @@ export function Arena() {
         fadeDistance={14}
         infiniteGrid={false}
       />
-      <ContactShadows position={[0, 0.003, 0]} opacity={0.5} scale={6} blur={2.4} far={3} />
+      <FollowPlayer>
+        <ContactShadows position={[0, 0.003, 0]} opacity={0.5} scale={4} blur={2.4} far={3} />
+      </FollowPlayer>
 
       <Fighter position={[0, 0, 0]} />
 
+      {/* left drag: orbit · wheel: zoom · right drag: pan (bounded, follows the fighter) */}
       <OrbitControls
         makeDefault
-        target={[0, 1, 0]}
-        enablePan={false}
-        minDistance={1}
-        maxDistance={12}
+        enablePan
+        screenSpacePanning
+        minDistance={1.2}
+        maxDistance={9}
         minPolarAngle={0.2}
-        maxPolarAngle={Math.PI / 2 - 0.05}
+        maxPolarAngle={Math.PI / 2 - 0.08}
         enableDamping
       />
+      <CameraFollow />
     </>
   )
 }

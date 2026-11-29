@@ -2,6 +2,7 @@ import { Canvas } from '@react-three/fiber'
 import { useEffect, useState } from 'react'
 import { FacePanel } from './face/FacePanel'
 import { Arena } from './scene/Arena'
+import { ActionFlash, ControlsGuide } from './ui/GameHud'
 import { STATUS_EVENT } from './scene/Fighter'
 
 function App() {
@@ -15,6 +16,8 @@ function App() {
   return (
     <>
       <Canvas
+        // right-drag pans the camera: never show the browser context menu on the game
+        onContextMenu={(e) => e.preventDefault()}
         // PCF shadows (three r187 removed PCFSoftShadowMap, R3F's default)
         shadows="percentage"
         // Cap pixel ratio at 2 so high-DPI phones stay smooth
@@ -25,9 +28,10 @@ function App() {
       </Canvas>
       <div className="hud">
         <h1>FACEBASH</h1>
-        <span>drag to orbit · pinch / scroll to zoom</span>
       </div>
       {status && <div className="status">{status}</div>}
+      <ActionFlash />
+      <ControlsGuide />
       <FacePanel />
     </>
   )

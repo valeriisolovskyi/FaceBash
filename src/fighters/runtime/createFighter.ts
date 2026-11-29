@@ -22,13 +22,14 @@ import type { FaceLandmarks } from '../../face/landmarker'
 import { FaceFitter, type FaceFitContext, type FaceFitOptions, type FaceFitResult } from './faceFit'
 import { addEyeFaceUV, FaceMapper } from './faceMapping'
 import { createFighterMaterials, disposeMaterials } from './materials'
-import { StancePoser } from './stance'
+import { StancePoser, type PoseLayer } from './stance'
 
 export interface FighterInstance {
   root: Group
   bones: Record<BoneName, Bone>
   skeleton: Skeleton
-  update(time: number): void
+  /** Poses the skeleton: idle stance plus an optional gameplay layer. */
+  update(time: number, layer?: PoseLayer): void
   /** Landmark-fits a portrait onto the head (texture + head shape + skin tone). */
   fitFace(
     photo: HTMLCanvasElement,
@@ -125,7 +126,7 @@ export function createFighter(data: FighterMeshData, def: FighterDefinition): Fi
     root,
     bones,
     skeleton,
-    update: (t) => poser.apply(t),
+    update: (t, layer) => poser.apply(t, layer),
     fitFace: (photo, landmarks, opts, ctx) => faceFitter.fit(photo, landmarks, opts, ctx),
     resetFace: () => faceFitter.reset(),
     dispose() {
