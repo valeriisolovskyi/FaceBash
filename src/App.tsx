@@ -1,0 +1,36 @@
+import { Canvas } from '@react-three/fiber'
+import { useEffect, useState } from 'react'
+import { FacePanel } from './face/FacePanel'
+import { Arena } from './scene/Arena'
+import { STATUS_EVENT } from './scene/Fighter'
+
+function App() {
+  const [status, setStatus] = useState('')
+  useEffect(() => {
+    const on = (e: Event) => setStatus((e as CustomEvent<string>).detail)
+    window.addEventListener(STATUS_EVENT, on)
+    return () => window.removeEventListener(STATUS_EVENT, on)
+  }, [])
+
+  return (
+    <>
+      <Canvas
+        // PCF shadows (three r187 removed PCFSoftShadowMap, R3F's default)
+        shadows="percentage"
+        // Cap pixel ratio at 2 so high-DPI phones stay smooth
+        dpr={[1, 2]}
+        camera={{ position: [0.9, 1.65, 3.6], fov: 50, near: 0.05, far: 100 }}
+      >
+        <Arena />
+      </Canvas>
+      <div className="hud">
+        <h1>FACEBASH</h1>
+        <span>drag to orbit · pinch / scroll to zoom</span>
+      </div>
+      {status && <div className="status">{status}</div>}
+      <FacePanel />
+    </>
+  )
+}
+
+export default App

@@ -1,0 +1,109 @@
+import { ContactShadows, Grid, OrbitControls } from '@react-three/drei'
+import { useThree } from '@react-three/fiber'
+import { useEffect } from 'react'
+import { PMREMGenerator, type PerspectiveCamera } from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { Fighter } from './Fighter'
+
+/** Dev-only: exposes camera + controls on window.__facebash for debugging. */
+function DevHandles() {
+  const camera = useThree((s) => s.camera)
+  const controls = useThree((s) => s.controls)
+  useEffect(() => {
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__facebash = { camera, controls }
+  }, [camera, controls])
+  return null
+}
+
+/** Subtle local studio reflections for PBR (leather, metal, eyes); no downloads. */
+function StudioEnvironment() {
+  const gl = useThree((s) => s.gl)
+  const scene = useThree((s) => s.scene)
+  useEffect(() => {
+    const pmrem = new PMREMGenerator(gl)
+    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    scene.environment = env
+    scene.environmentIntensity = 0.28
+    return () => {
+      scene.environment = null
+      env.dispose()
+      pmrem.dispose()
+    }
+  }, [gl, scene])
+  return null
+}
+
+/** Widens the field of view on portrait screens so the fighter always fits. */
+function ResponsiveCamera() {
+  const camera = useThree((s) => s.camera) as PerspectiveCamera
+  const width = useThree((s) => s.size.width)
+  const height = useThree((s) => s.size.height)
+
+  useEffect(() => {
+    const aspect = width / height
+    camera.fov = aspect < 1 ? 50 / Math.max(aspect, 0.45) ** 0.6 : 50
+    camera.updateProjectionMatrix()
+  }, [camera, width, height])
+
+  return null
+}
+
+export function Arena() {
+  return (
+    <>
+      <color attach="background" args={['#0d0f14']} />
+      <fog attach="fog" args={['#0d0f14', 12, 30]} />
+      <ResponsiveCamera />
+      <StudioEnvironment />
+      <DevHandles />
+
+      {/* Lighting: soft fill + key light that casts shadows + colored rims */}
+      <hemisphereLight args={['#bcd4ff', '#20242e', 0.6]} />
+      <directionalLight
+        position={[4, 8, 5]}
+        intensity={2.2}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.02}
+        shadow-camera-left={-4}
+        shadow-camera-right={4}
+        shadow-camera-top={4}
+        shadow-camera-bottom={-4}
+      />
+      <pointLight position={[-4, 3, -3]} intensity={25} color="#ff5a36" />
+      {/* cool arcade rim light from behind to separate the fighter from the dark */}
+      <directionalLight position={[3, 3.5, -4]} intensity={1.6} color="#7fb2ff" />
+
+      {/* Floor */}
+      <mesh rotation-x={-Math.PI / 2} receiveShadow>
+        <circleGeometry args={[8, 64]} />
+        <meshStandardMaterial color="#1b1f29" roughness={0.9} />
+      </mesh>
+      <Grid
+        position={[0, 0.002, 0]}
+        args={[16, 16]}
+        cellSize={0.5}
+        cellColor="#2a3040"
+        sectionSize={2}
+        sectionColor="#3d4660"
+        fadeDistance={14}
+        infiniteGrid={false}
+      />
+      <ContactShadows position={[0, 0.003, 0]} opacity={0.5} scale={6} blur={2.4} far={3} />
+
+      <Fighter position={[0, 0, 0]} />
+
+      <OrbitControls
+        makeDefault
+        target={[0, 1, 0]}
+        enablePan={false}
+        minDistance={1}
+        maxDistance={12}
+        minPolarAngle={0.2}
+        maxPolarAngle={Math.PI / 2 - 0.05}
+        enableDamping
+      />
+    </>
+  )
+}
