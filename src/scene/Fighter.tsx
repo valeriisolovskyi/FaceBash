@@ -11,7 +11,8 @@ import { currentTarget } from '../game/combat/target'
 import { FighterController } from '../game/fighter/FighterController'
 import { ImpactEffects, type ImpactEffectsHandle } from '../game/fighter/ImpactEffects'
 import { playerInput } from '../game/input/InputState'
-import { announceAction, playerState } from '../game/playerState'
+import { announceAction, announceCombat, playerState } from '../game/playerState'
+import { combatSettings } from '../game/settings/combatSettings'
 
 type FighterProps = {
   position?: [number, number, number]
@@ -68,15 +69,16 @@ export function Fighter({ position = [0, 0, 0], definition = DEFAULT_FIGHTER }: 
   useEffect(() => {
     const tmp = new Vector3()
     return controller.on((e) => {
-      if (e.type === 'action') announceAction(e.move.label)
+      announceCombat(e) // combo HUD
+      if (e.type === 'attack') announceAction(e.attack.label)
       else if (e.type === 'block') e.active && announceAction('BLOCK')
       else if (e.type === 'reset') {
         playerState.resetVersion++
         announceAction('RESET')
-      } else if (e.type === 'impact' && fighter) {
+      } else if ((e.type === 'hit' || e.type === 'whiff') && fighter) {
         fighter.bones[e.limb].getWorldPosition(tmp)
         // full ring on contact with the target, a faint one on a whiff
-        impacts.current?.spawn(tmp, e.connected ? IMPACT_COLORS[e.move.id] : '#5a6478')
+        impacts.current?.spawn(tmp, e.type === 'hit' ? IMPACT_COLORS[e.attack.id] : '#5a6478')
       }
     })
   }, [controller, fighter])
@@ -93,16 +95,21 @@ export function Fighter({ position = [0, 0, 0], definition = DEFAULT_FIGHTER }: 
     return () => faceStore.unregister(service)
   }, [fighter, gl])
 
-  useFrame((state, delta) => {
+  // centralised time scaling: one game clock (real dt × Game Speed) drives
+  // movement, combat and animation together; rendering frame rate is untouched
+  const clock = useRef({ anim: 0 })
+  useFrame((_, delta) => {
     if (!fighter) return
-    const dt = Math.min(delta, 1 / 20) // avoid jumps after tab switches
-    const layer = controller.update(dt, playerInput)
+    const s = combatSettings.get()
+    const dt = Math.min(delta, 1 / 20) * s.gameSpeed // clamp avoids jumps after tab switches
+    const layer = controller.update(dt, playerInput, s)
+    clock.current.anim += dt * s.animationSpeed
     fighter.root.position.set(controller.x, position[1], controller.z)
     fighter.root.rotation.y = controller.yaw
     playerState.x = controller.x
     playerState.z = controller.z
     playerState.speed = controller.speed
-    fighter.update(state.clock.elapsedTime, layer)
+    fighter.update(clock.current.anim, layer)
   })
 
   return (

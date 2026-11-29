@@ -407,6 +407,119 @@ canvas {
   opacity: 0.45;
 }
 
+.speed-sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 16px;
+}
+.speed-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+.speed-head {
+  display: flex;
+  justify-content: space-between;
+}
+.speed-head output {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #ffd166;
+}
+.speed-slider input {
+  accent-color: #e0463f;
+  width: 100%;
+}
+.speed-desc {
+  font-size: 11px;
+  opacity: 0.55;
+}
+.reset-defaults {
+  margin-top: 12px;
+}
+
+.combo-hud {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+  user-select: none;
+  text-align: right;
+}
+.combo-count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  animation: combo-pop 0.25s ease-out;
+}
+.combo-hits {
+  font-size: clamp(34px, 6vw, 56px);
+  font-weight: 900;
+  font-style: italic;
+  color: #ffd166;
+  text-shadow:
+    0 2px 0 #b8161c,
+    0 0 16px rgba(255, 120, 60, 0.55);
+  line-height: 1;
+}
+.combo-label {
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.1em;
+  color: #ffd166;
+}
+.combo-name {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  animation: combo-pop 0.25s ease-out;
+}
+.combo-name.ok {
+  color: #4ade80;
+}
+.combo-name.miss {
+  color: #9aa3b5;
+}
+.combo-badge {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #16a34a;
+  color: #fff;
+}
+.combo-badge.miss {
+  background: #4b5263;
+}
+.combo-damage {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.combo-last {
+  color: #ffd166;
+}
+.combo-total {
+  font-size: 11px;
+  opacity: 0.6;
+}
+@keyframes combo-pop {
+  0% {
+    transform: scale(1.35);
+    opacity: 0.3;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 /* touch-only devices get touch controls later, not a keyboard guide */
 @media (hover: none) and (pointer: coarse) {
   .controls-guide {

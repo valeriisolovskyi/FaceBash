@@ -1,54 +1,34 @@
 /**
- * Fighter locomotion + action state (pure game logic, no rendering).
+ * Fighter locomotion + block (pure game logic, no rendering). Attacks and
+ * combos are delegated to CombatSystem.
  *
  * Opponent-relative "3D arcade fighter" model:
- *   W/S  step towards / away from the opponent
- *   A/D  sidestep (circle) left / right around the opponent
+ *   MoveForward/Backward  step towards / away from the opponent
+ *   MoveLeft/Right        sidestep (circle) around the opponent
  * The fighter always turns (smoothly) to face the opponent. Velocity eases in
- * and out with separate acceleration / braking rates for slight inertia, and
- * everything is integrated with dt (frame-rate independent).
- *
- * Attacks run through startup → active → recovery. Movement is locked while
- * striking (only the move's own lunge moves the body); a next attack pressed
- * late in recovery is buffered and fires as soon as the move ends.
+ * and out with separate acceleration / braking rates. `dt` is GAME time
+ * (real dt × Game Speed); Movement Speed scales velocity, so gait cadence and
+ * physics stay consistent at every setting.
  */
 import type { PoseLayer } from '../../fighters/runtime/stance'
 import { MOVE_RADIUS } from '../arena'
+import type { AttackId } from '../combat/attacks'
+import { CombatSystem, type CombatEvent } from '../combat/CombatSystem'
+import { COMBO_TIMING, type AttackTag } from '../combat/combos'
 import type { CombatTarget } from '../combat/target'
 import type { ActionEvent, InputState } from '../input/InputState'
-import { envelope, MOVES, movePhase, peak, sampleKeys, type Limb, type MoveDef, type MoveId } from './moves'
-
-/** Logical attack action → concrete move. All control modes share this. */
-function moveFor(e: ActionEvent): MoveId | null {
-  switch (e.action) {
-    case 'Punch':
-      return 'punch'
-    case 'Kick':
-      return 'kick'
-    case 'SpecialAttack':
-      return e.variant === 2 ? 'hook' : 'uppercut'
-    default:
-      return null
-  }
-}
+import { COMBAT_DEFAULTS, type CombatSettings } from '../settings/combatSettings'
 
 export interface ControllerConfig {
-  /** m/s towards the opponent. */
   forwardSpeed: number
-  /** m/s away from the opponent (backstep is slower). */
   backSpeed: number
-  /** m/s sidestepping. */
   sideSpeed: number
-  /** Velocity response while speeding up (1/s). */
   acceleration: number
-  /** Velocity response while slowing down (1/s). */
   braking: number
-  /** Facing response (1/s) and max turn speed (rad/s). */
   turnRate: number
   maxTurnSpeed: number
   /** Half step length (m); the gait cadence follows speed so feet stay planted. */
   stride: number
-  /** Closest the fighter may get to the opponent's centre (m). */
   minDistance: number
 }
 
@@ -64,14 +44,18 @@ export const DEFAULT_CONTROLLER: ControllerConfig = {
   minDistance: 0.78,
 }
 
-export type ControllerEvent =
-  | { type: 'action'; move: MoveDef }
-  | { type: 'impact'; move: MoveDef; limb: Limb; connected: boolean }
-  | { type: 'block'; active: boolean }
-  | { type: 'reset' }
+export type ControllerEvent = CombatEvent | { type: 'block'; active: boolean } | { type: 'reset' }
 
 const damp = (dt: number, rate: number) => 1 - Math.exp(-rate * dt)
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+
+/** Logical attack action → attack id (all control modes share this). */
+function attackFor(e: ActionEvent): AttackId | null {
+  if (e.action === 'Punch') return 'punch'
+  if (e.action === 'Kick') return 'kick'
+  if (e.action === 'SpecialAttack') return e.variant === 2 ? 'hook' : 'uppercut'
+  return null
+}
 
 export class FighterController {
   readonly cfg: ControllerConfig
@@ -87,14 +71,17 @@ export class FighterController {
   private gaitDir: [number, number] = [0, 1]
   private blockW = 0
   private blocking = false
-  private move: { def: MoveDef; t: number; hit: boolean; lunged: number } | null = null
-  private buffered: MoveId | null = null
+  private blockReleasedAt = -Infinity
+  private time = 0
+  private sidestep: 'sidestepL' | 'sidestepR' | null = null
   private listeners = new Set<(e: ControllerEvent) => void>()
+  readonly combat: CombatSystem
 
   constructor(target: CombatTarget, spawn: { x: number; z: number }, cfg: ControllerConfig = DEFAULT_CONTROLLER) {
     this.cfg = cfg
     this.target = target
     this.spawn = spawn
+    this.combat = new CombatSystem((e) => this.emit(e))
     this.reset(false)
   }
 
@@ -117,7 +104,6 @@ export class FighterController {
     return Math.hypot(this.vx, this.vz)
   }
 
-  /** Unit vector from the fighter to the opponent (floor plane). */
   private towardTarget() {
     const dx = this.target.position.x - this.x,
       dz = this.target.position.z - this.z
@@ -131,84 +117,83 @@ export class FighterController {
     const f = this.towardTarget()
     this.yaw = Math.atan2(f.x, f.z)
     this.vx = this.vz = 0
-    this.move = null
-    this.buffered = null
     this.gaitAmount = 0
+    this.combat?.reset()
     if (notify) this.emit({ type: 'reset' })
   }
 
-  private startMove(id: MoveId) {
-    this.move = { def: MOVES[id], t: 0, hit: false, lunged: 0 }
-    this.emit({ type: 'action', move: MOVES[id] })
-  }
+  update(dt: number, input: InputState, s: CombatSettings = COMBAT_DEFAULTS): PoseLayer {
+    this.time += dt
+    const f = this.towardTarget()
+    const r = { x: -f.z, z: f.x } // fighter's right when facing the opponent
+    const { x: ix0, y: iy0 } = input.move
 
-  update(dt: number, input: InputState): PoseLayer {
-    // ---- actions: one trigger per key press (held keys never repeat) ----
+    // ---- attack inputs → combat system (with context tags) ----
     for (const ev of input.consume()) {
       if (ev.action === 'Reset') {
         this.reset()
         continue
       }
-      const a = moveFor(ev)
-      if (!a) continue
-      if (this.move) {
-        const u = this.move.t / this.move.def.duration
-        if (u >= this.move.def.cancelFrom) this.buffered = a // late in recovery → queue
-      } else if (this.blockW < 0.35) this.startMove(a)
+      const id = attackFor(ev)
+      if (!id) continue
+      const tags: AttackTag[] = []
+      const fwdSpeed = this.vx * f.x + this.vz * f.z
+      if (iy0 > 0.5 && fwdSpeed > 0.5 * this.cfg.forwardSpeed * s.movementSpeed) tags.push('advance')
+      if (input.block || this.time - this.blockReleasedAt <= COMBO_TIMING.counter * s.comboWindow) tags.push('counter')
+      this.combat.press(id, tags)
     }
-    const wantBlock = input.block && !this.move
+
+    // ---- block (attacking out of block is allowed: it becomes a counter) ----
+    const wantBlock = input.block && !this.combat.busy
     if (wantBlock !== this.blocking) {
+      if (!wantBlock) this.blockReleasedAt = this.time
       this.blocking = wantBlock
       this.emit({ type: 'block', active: wantBlock })
     }
     this.blockW += ((wantBlock ? 1 : 0) - this.blockW) * damp(dt, 16)
 
-    // ---- opponent-relative intent (normalised: no diagonal boost) ----
-    const f = this.towardTarget()
-    const r = { x: -f.z, z: f.x } // fighter's right when facing the opponent
-    let { x: ix, y: iy } = input.move
+    // ---- combat (startup / active / recovery, combos, hits) ----
+    const combat = this.combat.update(dt, s, { x: this.x, z: this.z, yaw: this.yaw }, this.target, true)
+
+    // ---- opponent-relative locomotion (normalised: no diagonal boost) ----
+    let ix = ix0,
+      iy = iy0
     const il = Math.hypot(ix, iy)
     if (il > 1) {
       ix /= il
       iy /= il
     }
-    // per-axis speeds, blended so diagonals keep a consistent overall speed
-    const fwd = iy >= 0 ? this.cfg.forwardSpeed : this.cfg.backSpeed
-    let mobility = 1 - 0.65 * this.blockW
-    let phase: 'startup' | 'active' | 'recovery' | null = null
-    if (this.move) {
-      phase = movePhase(this.move.def, this.move.t / this.move.def.duration)
-      mobility = 0 // no free movement while striking
-    }
-    const tvx = (r.x * ix * this.cfg.sideSpeed + f.x * iy * fwd) * mobility
-    const tvz = (r.z * ix * this.cfg.sideSpeed + f.z * iy * fwd) * mobility
-
-    // inertia: accelerate towards the target velocity, brake a bit harder
+    const ms = s.movementSpeed
+    const fwd = (iy >= 0 ? this.cfg.forwardSpeed : this.cfg.backSpeed) * ms
+    const mobility = combat.busy ? 0 : 1 - 0.65 * this.blockW
+    const tvx = (r.x * ix * this.cfg.sideSpeed * ms + f.x * iy * fwd) * mobility
+    const tvz = (r.z * ix * this.cfg.sideSpeed * ms + f.z * iy * fwd) * mobility
     const speeding = tvx * tvx + tvz * tvz > this.vx * this.vx + this.vz * this.vz
     const k = damp(dt, speeding ? this.cfg.acceleration : this.cfg.braking)
     this.vx += (tvx - this.vx) * k
     this.vz += (tvz - this.vz) * k
 
     const distBefore = f.d
-    this.x += this.vx * dt
-    this.z += this.vz * dt
-
-    // attack lunge (root motion during startup/active)
-    if (this.move && phase !== 'recovery') {
-      const def = this.move.def
-      const total = def.lunge * Math.min(1, this.move.t / (def.active[1] * def.duration))
-      const step = total - this.move.lunged
-      this.move.lunged = total
-      this.x += f.x * step
-      this.z += f.z * step
-    }
+    this.x += this.vx * dt + f.x * combat.lunge
+    this.z += this.vz * dt + f.z * combat.lunge
 
     // pure sidesteps circle the opponent at constant distance
-    if (Math.abs(iy) < 0.01 && Math.abs(ix) > 0.01 && !this.move) {
+    if (Math.abs(iy) < 0.01 && Math.abs(ix) > 0.01 && !combat.busy) {
       const g = this.towardTarget()
       this.x = this.target.position.x - g.x * distBefore
       this.z = this.target.position.z - g.z * distBefore
     }
+    // sidestep manoeuvre → combo engine (once per sidestep)
+    const lateral = this.vx * r.x + this.vz * r.z
+    const sideThresh = 0.55 * this.cfg.sideSpeed * ms
+    if (Math.abs(lateral) > sideThresh) {
+      const m = lateral > 0 ? 'sidestepR' : 'sidestepL'
+      if (this.sidestep !== m) {
+        this.sidestep = m
+        this.combat.maneuver(m, s)
+      }
+    } else if (Math.abs(lateral) < 0.2 * this.cfg.sideSpeed * ms) this.sidestep = null
+
     // never walk into the opponent
     {
       const g = this.towardTarget()
@@ -240,9 +225,8 @@ export class FighterController {
     // ---- always face the opponent: smoothed, with a max turn speed ----
     {
       const g = this.towardTarget()
-      const desired = Math.atan2(g.x, g.z)
-      const diff = wrapAngle(desired - this.yaw)
-      const rate = this.move ? 0.35 : 1 // turning is sluggish mid-attack
+      const diff = wrapAngle(Math.atan2(g.x, g.z) - this.yaw)
+      const rate = combat.busy ? 0.35 : 1
       let turn = diff * damp(dt, this.cfg.turnRate * rate)
       const maxTurn = this.cfg.maxTurnSpeed * rate * dt
       turn = Math.max(-maxTurn, Math.min(maxTurn, turn))
@@ -252,11 +236,10 @@ export class FighterController {
     // ---- gait: cadence locked to speed so the planted foot doesn't slide ----
     const sp = this.speed
     const c = Math.cos(this.yaw),
-      s = Math.sin(this.yaw)
+      sn = Math.sin(this.yaw)
     if (sp > 0.05) {
-      // travel direction in the fighter's local frame
-      const lx = (this.vx * c - this.vz * s) / sp,
-        lz = (this.vx * s + this.vz * c) / sp
+      const lx = (this.vx * c - this.vz * sn) / sp,
+        lz = (this.vx * sn + this.vz * c) / sp
       this.gaitDir[0] += (lx - this.gaitDir[0]) * damp(dt, 10)
       this.gaitDir[1] += (lz - this.gaitDir[1]) * damp(dt, 10)
       const l = Math.hypot(this.gaitDir[0], this.gaitDir[1]) || 1
@@ -268,47 +251,22 @@ export class FighterController {
     const strideEff = this.cfg.stride * Math.max(this.gaitAmount, 0.3)
     this.gaitPhase = (this.gaitPhase + (sp * dt) / (4 * strideEff)) % 1
 
-    // ---- pose layer ----
+    // ---- pose layer: gait + block + attack ----
     const layer: PoseLayer = {
       gait: { phase: this.gaitPhase, amount: this.gaitAmount, dir: [...this.gaitDir], stride: this.cfg.stride },
-      hands: {},
-      feet: {},
+      hands: { ...combat.layer.hands },
+      feet: { ...combat.layer.feet },
+      hipsYaw: combat.layer.hipsYaw,
+      chestYaw: combat.layer.chestYaw,
+      lean: combat.layer.lean ?? 0,
+      hipsDrop: combat.layer.hipsDrop ?? 0,
     }
     if (this.blockW > 0.01) {
       const w = this.blockW
-      layer.hands!.L = { pos: [0.075, 0.32, 0.19], w }
-      layer.hands!.R = { pos: [-0.085, 0.31, 0.16], w }
-      layer.lean = 0.08 * w
-      layer.hipsDrop = 0.025 * w
-    }
-    if (this.move) {
-      const m = this.move
-      m.t += dt
-      const def = m.def
-      const u = Math.min(1, m.t / def.duration)
-      const w = envelope(u, def.blendIn, def.blendOut)
-      const tgt = { pos: sampleKeys(def.keys, u), w }
-      const side = def.limb.endsWith('L') ? 'L' : 'R'
-      if (def.limb.startsWith('hand')) layer.hands![side] = tgt
-      else layer.feet![side] = tgt
-      const e = peak(u, def.impact) * w
-      layer.hipsYaw = (def.body.hipsYaw ?? 0) * e
-      layer.chestYaw = (def.body.chestYaw ?? 0) * e
-      layer.lean = (layer.lean ?? 0) + (def.body.lean ?? 0) * e
-      layer.hipsDrop = (layer.hipsDrop ?? 0) + (def.body.hipsDrop ?? 0) * e
-      if (!m.hit && u >= def.impact) {
-        m.hit = true
-        const g = this.towardTarget()
-        const connected = g.d - this.target.radius <= def.reach
-        if (connected) this.target.onHit?.({ x: g.x, z: g.z }, def.id === 'kick' ? 1.4 : def.id === 'uppercut' ? 1.1 : 0.8)
-        this.emit({ type: 'impact', move: def, limb: def.limb, connected })
-      }
-      if (u >= 1) {
-        this.move = null
-        const next = this.buffered
-        this.buffered = null
-        if (next && !input.block) this.startMove(next)
-      }
+      layer.hands!.L ??= { pos: [0.075, 0.32, 0.19], w }
+      layer.hands!.R ??= { pos: [-0.085, 0.31, 0.16], w }
+      layer.lean! += 0.08 * w
+      layer.hipsDrop! += 0.025 * w
     }
     return layer
   }

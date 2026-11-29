@@ -8,6 +8,10 @@ export const playerState = {
   resetVersion: 0,
 }
 
+/** DOM HUD event: combat events (attacks, hits, combos) for the combo HUD. */
+export const COMBAT_EVENT = 'facebash:combat'
+export const announceCombat = (e: unknown) => window.dispatchEvent(new CustomEvent(COMBAT_EVENT, { detail: e }))
+
 /** DOM HUD event: an action label to flash ("JAB", "KICK", "BLOCK"). */
 export const ACTION_EVENT = 'facebash:action'
 export const announceAction = (label: string) =>

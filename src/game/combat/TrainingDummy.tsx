@@ -1,6 +1,7 @@
 import { useFrame } from '@react-three/fiber'
 import { useRef } from 'react'
 import type { Group } from 'three'
+import { combatSettings } from '../settings/combatSettings'
 import { trainingDummy } from './target'
 
 /**
@@ -11,7 +12,8 @@ export function TrainingDummy() {
   const swing = useRef<Group>(null)
   const root = useRef<Group>(null)
   useFrame((_, delta) => {
-    const dt = Math.min(delta, 1 / 20)
+    // dummy physics runs on game time (Game Speed) like the fighters
+    const dt = Math.min(delta, 1 / 20) * combatSettings.get().gameSpeed
     const s = trainingDummy.sway
     // damped spring back to upright
     const k = 60,

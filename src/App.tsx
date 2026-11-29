@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { FaceScanner } from './face/scanner/FaceScanner'
 import { Arena } from './scene/Arena'
 import { ActionFlash, ControlsGuide, MouseStickHint } from './ui/GameHud'
+import { ComboHud } from './ui/ComboHud'
 import { SettingsMenu } from './ui/SettingsMenu'
 import { STATUS_EVENT } from './scene/Fighter'
 
@@ -33,6 +34,7 @@ function App() {
       {status && <div className="status">{status}</div>}
       <MouseStickHint />
       <ActionFlash />
+      <ComboHud />
       <ControlsGuide />
       <SettingsMenu />
       <FaceScanner />
