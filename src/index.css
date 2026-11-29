@@ -88,6 +88,180 @@ canvas {
   background: #252b38;
   border: 1px solid #3a4356;
 }
+.scanner {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(5, 6, 9, 0.6);
+  backdrop-filter: blur(4px);
+}
+.scanner-card {
+  width: min(560px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  background: #11141c;
+  border: 1px solid #2a3142;
+  border-radius: 14px;
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.scanner-card header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.scanner-card h2 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: 0.04em;
+}
+.scanner-card button.icon {
+  padding: 4px 10px;
+}
+.scanner-stage {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+  aspect-ratio: 4 / 3;
+  display: none;
+}
+.scanner-stage[data-active='true'] {
+  display: block;
+}
+.scanner-stage video,
+.scanner-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* mirror like a selfie camera; frames are processed unmirrored */
+  transform: scaleX(-1);
+}
+.scanner-hud {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 10px 12px 12px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.scanner-hud .instruction {
+  font-size: 16px;
+  font-weight: 700;
+}
+.scanner-hud .step {
+  font-size: 12px;
+  opacity: 0.7;
+  margin-right: 8px;
+}
+.scanner-hud .hint {
+  font-size: 13px;
+  color: #f5b942;
+}
+.scanner-hud .hint.ok {
+  color: #4ade80;
+}
+.scanner-hud .progress {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+.scanner-hud .progress div {
+  height: 100%;
+  background: #e0463f;
+  transition: width 0.2s;
+}
+.scanner-msg {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  opacity: 0.8;
+}
+.scanner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14px;
+}
+.scanner-body .hint {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.7;
+}
+.scanner-body .error {
+  margin: 0;
+  color: #ff8a80;
+}
+.scanner-body .warn {
+  margin: 0;
+  font-size: 12px;
+  color: #ffd166;
+}
+.scanner-body label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.scanner-body label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.scanner-body input[type='range'] {
+  accent-color: #e0463f;
+}
+.scanner-body .row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.scanner-body .row button {
+  flex: 1;
+}
+.scan-steps {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.7;
+}
+.scanner-body .result {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.scanner-body .result canvas {
+  width: 110px;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  flex: none;
+}
+@media (max-width: 600px) {
+  .scanner {
+    padding: 0;
+    place-items: end stretch;
+  }
+  .scanner-card {
+    border-radius: 14px 14px 0 0;
+    max-height: 100dvh;
+  }
+  .scanner-stage {
+    aspect-ratio: 3 / 4;
+  }
+}
+
 /* touch-only devices get touch controls later, not a keyboard guide */
 @media (hover: none) and (pointer: coarse) {
   .controls-guide {

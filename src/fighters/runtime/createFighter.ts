@@ -18,8 +18,13 @@ import type { FighterDefinition } from '../definitions'
 import type { FighterMeshData } from '../procedural/buildFighter'
 import { BONES, EYE_OFFSET, EYE_RADIUS, HEAD_CENTER, J, type BoneName } from '../rig'
 import { hexToLinear } from '../procedural/math'
-import type { FaceLandmarks } from '../../face/landmarker'
-import { FaceFitter, type FaceFitContext, type FaceFitOptions, type FaceFitResult } from './faceFit'
+import {
+  FaceFitter,
+  type FaceFitContext,
+  type FaceFitOptions,
+  type FaceFitResult,
+  type FaceView,
+} from './faceFit'
 import { addEyeFaceUV, FaceMapper } from './faceMapping'
 import { createFighterMaterials, disposeMaterials } from './materials'
 import { StancePoser, type PoseLayer } from './stance'
@@ -30,13 +35,8 @@ export interface FighterInstance {
   skeleton: Skeleton
   /** Poses the skeleton: idle stance plus an optional gameplay layer. */
   update(time: number, layer?: PoseLayer): void
-  /** Landmark-fits a portrait onto the head (texture + head shape + skin tone). */
-  fitFace(
-    photo: HTMLCanvasElement,
-    landmarks: FaceLandmarks,
-    opts: FaceFitOptions,
-    ctx: FaceFitContext,
-  ): Promise<FaceFitResult>
+  /** Reconstructs the face from scanned views (texture + head shape + skin tone). */
+  fitFace(views: FaceView[], opts: FaceFitOptions, ctx: FaceFitContext): Promise<FaceFitResult>
   /** Restores the original face, head shape and skin. */
   resetFace(): void
   dispose(): void
@@ -127,7 +127,7 @@ export function createFighter(data: FighterMeshData, def: FighterDefinition): Fi
     bones,
     skeleton,
     update: (t, layer) => poser.apply(t, layer),
-    fitFace: (photo, landmarks, opts, ctx) => faceFitter.fit(photo, landmarks, opts, ctx),
+    fitFace: (views, opts, ctx) => faceFitter.fit(views, opts, ctx),
     resetFace: () => faceFitter.reset(),
     dispose() {
       faceFitter.dispose()

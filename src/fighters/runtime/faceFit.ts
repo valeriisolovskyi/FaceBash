@@ -1,20 +1,22 @@
 /**
- * Landmark-based face fitting.
+ * Multi-view, landmark-based face reconstruction for the fighter head.
  *
  * 1. Model landmarks: the fighter's own head is rendered orthographically in
  *    exactly its FACE_UV frame and run through MediaPipe Face Landmarker, so
- *    all 478 landmarks are known directly in the head's UV space (they sit on
- *    the sculpted eyelids, lips, nostrils, jaw…). Cached per fighter.
- * 2. Warp: the photo's 478 landmarks are mapped onto those UV landmarks with a
- *    piecewise-affine (Delaunay) warp on the GPU, plus a feathered ring
- *    outside the face contour. Eyes, nose and mouth therefore land exactly on
- *    the 3D features regardless of the person's proportions or head roll.
- * 3. Delight: low-frequency shading in the photo is divided out (masked,
- *    feature-aware blur), keeping skin detail. The scene lights the 3D head,
- *    and the mean albedo becomes the body skin tone so face and neck match.
- * 4. Shape: head vertices near the face are displaced towards the person's
- *    landmark proportions (2D similarity-aligned residuals, Gaussian RBF),
- *    so the head itself takes on their eye spacing, nose, mouth and jaw.
+ *    all 478 landmarks are known directly in the head's UV space (on the
+ *    sculpted eyelids, lips, nostrils, jaw…). Cached per fighter.
+ * 2. Shape: every scanned view's 3D landmarks are aligned to the head with a
+ *    3D similarity transform (Horn/Umeyama: removes that view's head pose and
+ *    scale) and averaged into a consensus landmark shape. Side views fix the
+ *    depth that a single frontal image cannot. Head vertices are displaced
+ *    towards it in 3D (Gaussian RBF), and the eyeballs follow their sockets.
+ * 3. Texture: each view is warped into the head's UV layout (piecewise-affine,
+ *    GPU). Per-vertex weights measure how squarely that view saw each part of
+ *    the face (projected/frontal area ratio, back-facing = 0), so frontal views
+ *    supply the centre and turned views the cheeks/jaw. Views are exposure-
+ *    matched to the best frontal frame, then blended.
+ * 4. Delight: low-frequency shading is divided out (feature-masked blur);
+ *    the mean albedo becomes the body skin tone so face and neck match.
  */
 import {
   AmbientLight,
@@ -57,6 +59,72 @@ export interface FaceFitOptions {
   shape: number
   matchSkin: boolean
 }
+/** One scanned camera view. */
+export interface FaceView {
+  image: HTMLCanvasElement
+  landmarks: FaceLandmarks
+  /** Frontal views get priority for the face centre and exposure reference. */
+  front: boolean
+  score: number
+}
+
+type Vec = [number, number, number]
+
+/**
+ * Least-squares similarity transform (scale, rotation, translation) mapping
+ * `src` onto `dst` (Horn's closed-form quaternion method).
+ */
+function alignSimilarity(src: Vec[], dst: Vec[]) {
+  const n = src.length
+  const ms: Vec = [0, 0, 0],
+    md: Vec = [0, 0, 0]
+  for (let i = 0; i < n; i++)
+    for (let k = 0; k < 3; k++) {
+      ms[k] += src[i][k] / n
+      md[k] += dst[i][k] / n
+    }
+  const S = [0, 0, 0, 0, 0, 0, 0, 0, 0] // S[a*3+b] = Σ a_a * b_b
+  let ss = 0
+  for (let i = 0; i < n; i++) {
+    const a = [src[i][0] - ms[0], src[i][1] - ms[1], src[i][2] - ms[2]]
+    const b = [dst[i][0] - md[0], dst[i][1] - md[1], dst[i][2] - md[2]]
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) S[r * 3 + c] += a[r] * b[c]
+    ss += a[0] * a[0] + a[1] * a[1] + a[2] * a[2]
+  }
+  const [xx, xy, xz, yx, yy, yz, zx, zy, zz] = S
+  const N = [
+    [xx + yy + zz, yz - zy, zx - xz, xy - yx],
+    [yz - zy, xx - yy - zz, xy + yx, zx + xz],
+    [zx - xz, xy + yx, -xx + yy - zz, yz + zy],
+    [xy - yx, zx + xz, yz + zy, -xx - yy + zz],
+  ]
+  // dominant eigenvector by shifted power iteration
+  const shift = N.flat().reduce((s, v) => s + Math.abs(v), 0)
+  let q = [1, 0, 0, 0]
+  for (let it = 0; it < 200; it++) {
+    const nq = [0, 1, 2, 3].map((r) => N[r].reduce((s, v, c) => s + v * q[c], 0) + shift * q[r])
+    const l = Math.hypot(...nq) || 1
+    q = nq.map((v) => v / l)
+  }
+  const [w, x, y, z] = q
+  const R = [
+    [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+    [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+    [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+  ]
+  let num = 0
+  for (let i = 0; i < n; i++) {
+    const a = [src[i][0] - ms[0], src[i][1] - ms[1], src[i][2] - ms[2]]
+    for (let r = 0; r < 3; r++) num += (dst[i][r] - md[r]) * (R[r][0] * a[0] + R[r][1] * a[1] + R[r][2] * a[2])
+  }
+  const s = num / ss
+  const apply = (p: Vec): Vec => {
+    const a = [p[0] - ms[0], p[1] - ms[1], p[2] - ms[2]]
+    return [0, 1, 2].map((r) => md[r] + s * (R[r][0] * a[0] + R[r][1] * a[1] + R[r][2] * a[2])) as Vec
+  }
+  return { s, apply }
+}
+
 export interface FaceFitResult {
   texture: HTMLCanvasElement
   warnings: string[]
@@ -239,54 +307,120 @@ export class FaceFitter {
   }
 
   // ---------------------------------------------------------------------------
-  // 2. piecewise-affine warp of the photo into the head's UV layout (GPU)
+  // 2. consensus 3D landmark shape from all views
   // ---------------------------------------------------------------------------
-  private warp(photo: HTMLCanvasElement, lm: FaceLandmarks, model: ModelLandmarks, renderer: WebGLRenderer) {
-    const n = Math.min(lm.points.length, model.uv.length)
-    const src: [number, number][] = []
-    const tgt: [number, number][] = []
-    const alpha: number[] = []
+  private consensus(views: FaceView[], model: ModelLandmarks) {
+    const n = 468
+    const M = model.pos.slice(0, n) as Vec[]
+    const acc = new Float64Array(n * 3)
+    const ppm: number[] = []
+    for (const v of views) {
+      // image space → right-handed (x right, y up, z towards the camera)
+      const P = v.landmarks.points.slice(0, n).map((p) => [p.x, -p.y, -p.z] as Vec)
+      const { s, apply } = alignSimilarity(P, M)
+      ppm.push(1 / s)
+      for (let i = 0; i < n; i++) {
+        const q = apply(P[i])
+        acc[i * 3] += q[0]
+        acc[i * 3 + 1] += q[1]
+        acc[i * 3 + 2] += q[2]
+      }
+    }
+    const MAX = 0.014
+    const disp = new Float32Array(n * 3)
     for (let i = 0; i < n; i++) {
-      src.push([lm.points[i].x / lm.width, 1 - lm.points[i].y / lm.height])
-      tgt.push(model.uv[i])
-      alpha.push(1)
+      let dx = acc[i * 3] / views.length - M[i][0]
+      let dy = acc[i * 3 + 1] / views.length - M[i][1]
+      // monocular depth is the least reliable axis: trust it less
+      let dz = (acc[i * 3 + 2] / views.length - M[i][2]) * 0.7
+      const len = Math.hypot(dx, dy, dz)
+      if (len > MAX) {
+        dx *= MAX / len
+        dy *= MAX / len
+        dz *= MAX / len
+      }
+      disp.set([dx, dy, dz], i * 3)
     }
-    // feather ring just outside the face contour (cheeks → ears, brow → hairline)
-    const centroid = (pts: [number, number][]) =>
-      FACE_OVAL.reduce((a, i) => [a[0] + pts[i][0] / FACE_OVAL.length, a[1] + pts[i][1] / FACE_OVAL.length], [0, 0])
-    const cs = centroid(src),
-      ct = centroid(tgt)
-    for (const i of FACE_OVAL) {
-      src.push([cs[0] + (src[i][0] - cs[0]) * 1.2, cs[1] + (src[i][1] - cs[1]) * 1.2])
-      tgt.push([ct[0] + (tgt[i][0] - ct[0]) * 1.2, ct[1] + (tgt[i][1] - ct[1]) * 1.2])
-      alpha.push(0)
-    }
-    // soften the outermost contour row too, so the edge never shows
-    for (const i of FACE_OVAL) alpha[i] = 0.85
+    return { disp, ppm }
+  }
 
+  // ---------------------------------------------------------------------------
+  // 3. multi-view texture: warp every view into UV space and blend
+  // ---------------------------------------------------------------------------
+  private topo: { tgt: [number, number][]; feather: number[]; tris: number[] } | null = null
+
+  /** Shared warp mesh: 478 landmarks + a feather ring, triangulated in UV space. */
+  private topology(model: ModelLandmarks) {
+    if (this.topo) return this.topo
+    const tgt = model.uv.slice()
+    const ct = FACE_OVAL.reduce(
+      (a, i) => [a[0] + tgt[i][0] / FACE_OVAL.length, a[1] + tgt[i][1] / FACE_OVAL.length],
+      [0, 0],
+    )
+    for (const i of FACE_OVAL) tgt.push([ct[0] + (tgt[i][0] - ct[0]) * 1.2, ct[1] + (tgt[i][1] - ct[1]) * 1.2])
+    const feather = tgt.map((_, i) => (i >= model.uv.length ? 0 : FACE_OVAL.includes(i) ? 0.85 : 1))
     const tris = delaunay(tgt.map(([u, v]) => [u * FACE_TEX_W, v * FACE_TEX_H]))
+    this.topo = { tgt, feather, tris }
+    return this.topo
+  }
+
+  /** Warps one view into UV space; alpha = feather × visibility weight / WMAX. */
+  private warpView(view: FaceView, model: ModelLandmarks, renderer: WebGLRenderer, ppm: number) {
+    const WMAX = 2.6
+    const { tgt, feather, tris } = this.topology(model)
+    const lm = view.landmarks
+    const n = model.uv.length
+    const src: [number, number][] = []
+    for (let i = 0; i < n; i++) src.push([lm.points[i].x / lm.width, 1 - lm.points[i].y / lm.height])
+    const cs = FACE_OVAL.reduce(
+      (a, i) => [a[0] + src[i][0] / FACE_OVAL.length, a[1] + src[i][1] / FACE_OVAL.length],
+      [0, 0],
+    )
+    for (const i of FACE_OVAL) src.push([cs[0] + (src[i][0] - cs[0]) * 1.2, cs[1] + (src[i][1] - cs[1]) * 1.2])
+
+    // visibility: projected-area / frontal-area ratio ≈ (n·view) / (n·z)
+    const acc = new Float32Array(tgt.length),
+      cnt = new Float32Array(tgt.length)
+    const px = (i: number) => src[i][0] * lm.width,
+      py = (i: number) => src[i][1] * lm.height // y up
+    const mu = (i: number) => tgt[i][0] * FACE_UV.width,
+      mv = (i: number) => tgt[i][1] * FACE_UV.height
+    for (let t = 0; t < tris.length; t += 3) {
+      const [a, b, c] = [tris[t], tris[t + 1], tris[t + 2]]
+      const img = (px(b) - px(a)) * (py(c) - py(a)) - (px(c) - px(a)) * (py(b) - py(a))
+      const uv = (mu(b) - mu(a)) * (mv(c) - mv(a)) - (mu(c) - mu(a)) * (mv(b) - mv(a))
+      if (Math.abs(uv) < 1e-12) continue
+      const r = img / (uv * ppm * ppm)
+      const w = Math.min(Math.max(r, 0), 1.6) ** 2 * (view.front ? 1.3 : 1) * (0.6 + 0.4 * view.score)
+      for (const k of [a, b, c]) {
+        acc[k] += w
+        cnt[k]++
+      }
+    }
+    const weight = Array.from(acc, (v, i) => Math.min(WMAX, cnt[i] ? v / cnt[i] : 0) / WMAX)
+
     const geo = new BufferGeometry()
     geo.setAttribute('position', new BufferAttribute(new Float32Array(tgt.flatMap(([u, v]) => [u * 2 - 1, v * 2 - 1, 0])), 3))
     geo.setAttribute('src', new BufferAttribute(new Float32Array(src.flat()), 2))
-    geo.setAttribute('alpha', new BufferAttribute(new Float32Array(alpha), 1))
+    geo.setAttribute('feather', new BufferAttribute(new Float32Array(feather), 1))
+    geo.setAttribute('weight', new BufferAttribute(new Float32Array(weight), 1))
     geo.setIndex(tris)
-
-    const tex = new CanvasTexture(photo)
-    tex.colorSpace = NoColorSpace // keep raw sRGB bytes; linearised on the CPU later
+    const tex = new CanvasTexture(view.image)
+    tex.colorSpace = NoColorSpace // raw sRGB bytes; linearised on the CPU
     tex.minFilter = LinearMipmapLinearFilter
     tex.generateMipmaps = true
     const mat = new ShaderMaterial({
       uniforms: { map: { value: tex } },
       vertexShader: /* glsl */ `
-        attribute vec2 src; attribute float alpha;
-        varying vec2 vSrc; varying float vA;
-        void main() { vSrc = src; vA = alpha; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+        attribute vec2 src; attribute float feather; attribute float weight;
+        varying vec2 vSrc; varying float vF; varying float vW;
+        void main() { vSrc = src; vF = feather; vW = weight; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: /* glsl */ `
-        uniform sampler2D map; varying vec2 vSrc; varying float vA;
+        uniform sampler2D map; varying vec2 vSrc; varying float vF; varying float vW;
         void main() {
           vec3 c = texture2D(map, vSrc).rgb;
-          float a = vA * vA * (3.0 - 2.0 * vA);
-          gl_FragColor = vec4(c, a);
+          float f = vF * vF * (3.0 - 2.0 * vF);
+          gl_FragColor = vec4(c, f * vW);
         }`,
       side: DoubleSide,
       depthTest: false,
@@ -300,19 +434,15 @@ export class FaceFitter {
     geo.dispose()
     mat.dispose()
     tex.dispose()
-    return out
+    const data = out.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, FACE_TEX_W, FACE_TEX_H).data
+    out.width = out.height = 0
+    return data
   }
 
-  // ---------------------------------------------------------------------------
-  // 3. remove the photo's lighting, keep detail; measure skin albedo
-  // ---------------------------------------------------------------------------
-  private delight(warped: HTMLCanvasElement, model: ModelLandmarks) {
+  /** Feature (eyes, brows, lips) mask in UV pixels, 0..255 in the red channel. */
+  private featureMask(model: ModelLandmarks) {
     const W = FACE_TEX_W,
-      H = FACE_TEX_H,
-      N = W * H
-    const data = warped.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, W, H).data
-
-    // features (eyes, brows, lips) must not drive the shading estimate
+      H = FACE_TEX_H
     const mc = document.createElement('canvas')
     mc.width = W
     mc.height = H
@@ -332,7 +462,70 @@ export class FaceFitter {
       m.fill()
       m.stroke()
     }
-    const mask = m.getImageData(0, 0, W, H).data
+    return m.getImageData(0, 0, W, H).data
+  }
+
+  private fuse(views: FaceView[], model: ModelLandmarks, renderer: WebGLRenderer, ppm: number[]) {
+    const W = FACE_TEX_W,
+      H = FACE_TEX_H,
+      N = W * H
+    const lut = Array.from({ length: 256 }, (_, i) => srgbToLinear(i / 255))
+    const mask = this.featureMask(model)
+    const warped = views.map((v, i) => this.warpView(v, model, renderer, ppm[i]))
+    // exposure: per-channel mean skin colour of each view in their shared region
+    const means = warped.map((d) => {
+      const m = [0, 0, 0]
+      let w = 0
+      for (let p = 0; p < N; p++) {
+        const a = d[p * 4 + 3]
+        if (a < 40 || mask[p * 4] > 0) continue
+        for (let c = 0; c < 3; c++) m[c] += lut[d[p * 4 + c]]
+        w++
+      }
+      return w > 500 ? m.map((v) => v / w) : null
+    })
+    let ref = 0
+    views.forEach((v, i) => {
+      if (means[i] && (!means[ref] || (v.front && (!views[ref].front || v.score > views[ref].score)))) ref = i
+    })
+    const sum = new Float32Array(N * 3),
+      sumA = new Float32Array(N)
+    warped.forEach((d, i) => {
+      const gain = [0, 1, 2].map((c) =>
+        means[i] && means[ref] ? Math.min(1.6, Math.max(0.6, means[ref]![c] / Math.max(means[i]![c], 1e-4))) : 1,
+      )
+      for (let p = 0; p < N; p++) {
+        const a = d[p * 4 + 3] / 255
+        if (a <= 0) continue
+        for (let c = 0; c < 3; c++) sum[p * 3 + c] += lut[d[p * 4 + c]] * gain[c] * a
+        sumA[p] += a
+      }
+    })
+    const out = new ImageData(W, H)
+    for (let p = 0; p < N; p++) {
+      const a = sumA[p]
+      if (a <= 1e-4) continue
+      for (let c = 0; c < 3; c++) out.data[p * 4 + c] = Math.round(Math.min(1, linearToSrgb(sum[p * 3 + c] / a)) * 255)
+      out.data[p * 4 + 3] = Math.round((1 - Math.exp(-a * 5)) * 255)
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = W
+    canvas.height = H
+    canvas.getContext('2d', { willReadFrequently: true })!.putImageData(out, 0, 0)
+    return canvas
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. remove the photo's lighting, keep detail; measure skin albedo
+  // ---------------------------------------------------------------------------
+  private delight(warped: HTMLCanvasElement, model: ModelLandmarks) {
+    const W = FACE_TEX_W,
+      H = FACE_TEX_H,
+      N = W * H
+    const data = warped.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, W, H).data
+
+    // features (eyes, brows, lips) must not drive the shading estimate
+    const mask = this.featureMask(model)
 
     const lut = Array.from({ length: 256 }, (_, i) => srgbToLinear(i / 255))
     const ch = [new Float32Array(N), new Float32Array(N), new Float32Array(N)]
@@ -385,68 +578,28 @@ export class FaceFitter {
   // ---------------------------------------------------------------------------
   // 4. reshape the head towards the person's proportions
   // ---------------------------------------------------------------------------
-  private morph(lm: FaceLandmarks, model: ModelLandmarks, strength: number) {
-    const n = Math.min(468, lm.points.length)
-    // 2D similarity (Procrustes) alignment of photo landmarks onto the model
-    let px = 0,
-      py = 0,
-      mx = 0,
-      my = 0
-    for (let i = 0; i < n; i++) {
-      px += lm.points[i].x / n
-      py += -lm.points[i].y / n
-      mx += model.pos[i][0] / n
-      my += model.pos[i][1] / n
-    }
-    let sxx = 0,
-      sxy = 0,
-      sp = 0
-    for (let i = 0; i < n; i++) {
-      const ax = lm.points[i].x - px,
-        ay = -lm.points[i].y - py
-      const bx = model.pos[i][0] - mx,
-        by = model.pos[i][1] - my
-      sxx += ax * bx + ay * by
-      sxy += ax * by - ay * bx
-      sp += ax * ax + ay * ay
-    }
-    const theta = Math.atan2(sxy, sxx)
-    const s = Math.hypot(sxx, sxy) / sp
-    const c = Math.cos(theta) * s,
-      sn = Math.sin(theta) * s
-    const MAX = 0.012
-    const disp = new Float32Array(n * 2)
-    for (let i = 0; i < n; i++) {
-      const ax = lm.points[i].x - px,
-        ay = -lm.points[i].y - py
-      let dx = mx + ax * c - ay * sn - model.pos[i][0]
-      let dy = my + ax * sn + ay * c - model.pos[i][1]
-      const len = Math.hypot(dx, dy)
-      if (len > MAX) {
-        dx *= MAX / len
-        dy *= MAX / len
-      }
-      disp[i * 2] = dx * strength
-      disp[i * 2 + 1] = dy * strength
-    }
-
+  /** Displaces head vertices by the consensus landmark offsets (3D Gaussian RBF). */
+  private morph(disp: Float32Array, model: ModelLandmarks, strength: number) {
+    const n = disp.length / 3
     const sigma2 = 2 * 0.009 ** 2
-    const field = (x: number, y: number, z: number): [number, number, number] => {
+    const field = (x: number, y: number, z: number): [number, number, number, number] => {
       let sw = 0,
         sx = 0,
-        sy = 0
+        sy = 0,
+        sz = 0
       for (let i = 0; i < n; i++) {
         const [lx, ly, lz] = model.pos[i]
         const d2 = (x - lx) ** 2 + (y - ly) ** 2 + (z - lz) ** 2
         if (d2 > sigma2 * 4.5) continue
         const wgt = Math.exp(-d2 / sigma2)
         sw += wgt
-        sx += wgt * disp[i * 2]
-        sy += wgt * disp[i * 2 + 1]
+        sx += wgt * disp[i * 3]
+        sy += wgt * disp[i * 3 + 1]
+        sz += wgt * disp[i * 3 + 2]
       }
-      if (sw < 1e-6) return [0, 0, 0]
-      const fall = smoothstep(0.15, 0.8, sw)
-      return [(sx / sw) * fall, (sy / sw) * fall, fall]
+      if (sw < 1e-6) return [0, 0, 0, 0]
+      const k = (smoothstep(0.15, 0.8, sw) * strength) / sw
+      return [sx * k, sy * k, sz * k, smoothstep(0.15, 0.8, sw)]
     }
 
     const geo = this.head.geometry
@@ -459,10 +612,11 @@ export class FaceFitter {
         y = this.origPos[v * 3 + 1],
         z = this.origPos[v * 3 + 2]
       if (z - HZ < -0.03 || y < 1.545) continue
-      const [dx, dy, f] = field(x, y, z)
+      const [dx, dy, dz, f] = field(x, y, z)
       const neck = smoothstep(1.545, 1.575, y)
       pos[v * 3] = x + dx * neck
       pos[v * 3 + 1] = y + dy * neck
+      pos[v * 3 + 2] = z + dz * neck
       weights[v] = f * neck
     }
     posAttr.needsUpdate = true
@@ -484,40 +638,27 @@ export class FaceFitter {
 
     // eyeballs follow their sockets
     this.eyes.forEach((e, i) => {
-      const [dx, dy] = field(HX + EYE_OFFSET[0] * (i === 0 ? 1 : -1), HY + EYE_OFFSET[1], HZ + EYE_OFFSET[2] + 0.01)
+      const [dx, dy, dz] = field(HX + EYE_OFFSET[0] * (i === 0 ? 1 : -1), HY + EYE_OFFSET[1], HZ + EYE_OFFSET[2] + 0.01)
       const r = this.eyeRestLocal[i]
-      e.position.set(r[0] + dx, r[1] + dy, r[2])
+      e.position.set(r[0] + dx, r[1] + dy, r[2] + dz)
     })
-  }
-
-  private checks(lm: FaceLandmarks): string[] {
-    const w: string[] = []
-    const P = lm.points
-    const eyeDist = Math.hypot(P[263].x - P[33].x, P[263].y - P[33].y)
-    if (eyeDist < 70) w.push('The face is small in this photo; use a closer, higher-resolution portrait.')
-    const mouthOpen = Math.hypot(P[13].x - P[14].x, P[13].y - P[14].y) / Math.hypot(P[61].x - P[291].x, P[61].y - P[291].y)
-    if (mouthOpen > 0.12) w.push('Mouth is open; a neutral, closed-mouth expression maps best.')
-    if (lm.matrix) {
-      const m = lm.matrix
-      const sx = Math.hypot(m[0], m[1], m[2]) || 1
-      const yaw = Math.atan2(m[8] / sx, m[10] / sx)
-      const pitch = Math.asin(Math.max(-1, Math.min(1, -m[9] / sx)))
-      if (Math.abs(yaw) > 0.3) w.push('Head is turned sideways; a straight-on photo gives the best likeness.')
-      if (Math.abs(pitch) > 0.3) w.push('Head is tilted up/down; look straight into the camera.')
-    }
-    return w
   }
 
   // ---------------------------------------------------------------------------
 
-  async fit(photo: HTMLCanvasElement, lm: FaceLandmarks, opts: FaceFitOptions, ctx: FaceFitContext): Promise<FaceFitResult> {
+  /** Reconstructs the face from one or more scanned views and applies it. */
+  async fit(views: FaceView[], opts: FaceFitOptions, ctx: FaceFitContext): Promise<FaceFitResult> {
+    if (!views.length) throw new Error('No face views captured.')
     const model = await this.modelLandmarks(ctx)
-    const warnings = this.checks(lm)
-    const warped = this.warp(photo, lm, model, ctx.renderer)
-    const lit = this.delight(warped, model)
-    this.morph(lm, model, Math.max(0, Math.min(1, opts.shape)))
+    const { disp, ppm } = this.consensus(views, model)
+    const fused = this.fuse(views, model, ctx.renderer, ppm)
+    const lit = this.delight(fused, model)
+    fused.width = fused.height = 0
+    this.morph(disp, model, Math.max(0, Math.min(1, opts.shape)))
     this.mapper.apply({ canvas: lit.canvas, skinTone: opts.matchSkin ? lit.skin : null })
-    return { texture: lit.canvas, warnings: [...warnings, ...lit.warnings] }
+    const warnings = [...lit.warnings]
+    if (!views.some((v) => !v.front)) warnings.push('Only frontal views: cheeks and depth are estimated.')
+    return { texture: lit.canvas, warnings }
   }
 
   reset() {

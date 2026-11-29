@@ -1,6 +1,6 @@
 import { Canvas } from '@react-three/fiber'
 import { useEffect, useState } from 'react'
-import { FacePanel } from './face/FacePanel'
+import { FaceScanner } from './face/scanner/FaceScanner'
 import { Arena } from './scene/Arena'
 import { ActionFlash, ControlsGuide } from './ui/GameHud'
 import { STATUS_EVENT } from './scene/Fighter'
@@ -32,7 +32,7 @@ function App() {
       {status && <div className="status">{status}</div>}
       <ActionFlash />
       <ControlsGuide />
-      <FacePanel />
+      <FaceScanner />
     </>
   )
 }

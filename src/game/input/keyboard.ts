@@ -43,6 +43,8 @@ export function attachKeyboard(input: InputState): () => void {
   const onDown = (e: KeyboardEvent) => {
     const b = KEY_BINDINGS[e.code]
     if (!b || isTextEntry(e.target) || e.ctrlKey || e.metaKey || e.altKey) return
+    // modal dialogs (e.g. the face scanner) keep normal keyboard behaviour
+    if (document.querySelector('[role="dialog"]')) return
     e.preventDefault()
     // a clicked button/slider keeps focus; release it so Space doesn't press it
     // and arrows don't move a slider, and the game keeps receiving keys

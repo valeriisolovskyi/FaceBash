@@ -80,8 +80,8 @@ export function Fighter({ position = [0, 0, 0], definition = DEFAULT_FIGHTER }: 
   useEffect(() => {
     if (!fighter) return
     const service: FaceFitService = {
-      fit: ({ photo, landmarks, shape, matchSkin }) =>
-        fighter.fitFace(photo, landmarks, { shape, matchSkin }, { renderer: gl, detect: detectFace }),
+      fit: ({ views, shape, matchSkin }) =>
+        fighter.fitFace(views, { shape, matchSkin }, { renderer: gl, detect: detectFace }),
       reset: () => fighter.resetFace(),
     }
     faceStore.register(service)

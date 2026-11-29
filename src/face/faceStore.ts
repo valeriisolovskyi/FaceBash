@@ -1,8 +1,8 @@
-import type { FaceLandmarks } from './landmarker'
+import type { FaceView } from '../fighters/runtime/faceFit'
 
 export interface FaceFitRequest {
-  photo: HTMLCanvasElement
-  landmarks: FaceLandmarks
+  /** Scanned camera views (held in memory only for the duration of the fit). */
+  views: FaceView[]
   /** 0..1 head-shape match strength. */
   shape: number
   matchSkin: boolean
