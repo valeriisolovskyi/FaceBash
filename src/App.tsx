@@ -2,7 +2,8 @@ import { Canvas } from '@react-three/fiber'
 import { useEffect, useState } from 'react'
 import { FaceScanner } from './face/scanner/FaceScanner'
 import { Arena } from './scene/Arena'
-import { ActionFlash, ControlsGuide } from './ui/GameHud'
+import { ActionFlash, ControlsGuide, MouseStickHint } from './ui/GameHud'
+import { SettingsMenu } from './ui/SettingsMenu'
 import { STATUS_EVENT } from './scene/Fighter'
 
 function App() {
@@ -30,8 +31,10 @@ function App() {
         <h1>FACEBASH</h1>
       </div>
       {status && <div className="status">{status}</div>}
+      <MouseStickHint />
       <ActionFlash />
       <ControlsGuide />
+      <SettingsMenu />
       <FaceScanner />
     </>
   )

@@ -1,30 +1,22 @@
 import { useEffect, useState } from 'react'
+import { MODE_INFO } from '../game/input/bindings'
+import { useControlMode } from '../game/input/controlSettings'
+import { STICK_DEAD_ZONE } from '../game/input/mouse'
 import { ACTION_EVENT } from '../game/playerState'
 
-const CONTROLS: [string, string][] = [
-  ['W / S', 'Advance / retreat'],
-  ['A / D', 'Sidestep'],
-  ['Mouse drag', 'Camera'],
-  ['Wheel', 'Zoom'],
-  ['Right drag', 'Pan'],
-  ['Space', 'Punch'],
-  ['E', 'Kick'],
-  ['Q', 'Uppercut'],
-  ['Shift', 'Block'],
-  ['R', 'Reset'],
-]
-
-/** Compact desktop control guide (hidden on touch-only devices via CSS). */
+/** Compact guide for the active control mode (hidden on touch-only devices via CSS). */
 export function ControlsGuide() {
   const [open, setOpen] = useState(true)
+  const mode = useControlMode()
+  const info = MODE_INFO[mode]
   return (
     <div className="controls-guide" data-open={open}>
       <button className="guide-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open} tabIndex={-1}>
-        {open ? 'Controls ▾' : 'Controls ▸'}
+        {open ? '▾' : '▸'} Controls · {info.title}
       </button>
       {open && (
         <dl>
-          {CONTROLS.map(([k, v]) => (
+          {info.hints.map(([k, v]) => (
             <div key={k}>
               <dt>
                 <kbd>{k}</kbd>
@@ -34,6 +26,19 @@ export function ControlsGuide() {
           ))}
         </dl>
       )}
+    </div>
+  )
+}
+
+/** Mouse Only: shows the steering dead zone at the screen centre. */
+export function MouseStickHint() {
+  const mode = useControlMode()
+  if (mode !== 'mouse') return null
+  const size = `calc(min(100vw, 100dvh) * ${STICK_DEAD_ZONE})`
+  return (
+    <div className="mouse-stick" aria-hidden="true">
+      <div className="mouse-stick-zone" style={{ width: size, height: size }} />
+      <span>move cursor out of the ring to walk</span>
     </div>
   )
 }

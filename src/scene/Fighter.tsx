@@ -10,7 +10,6 @@ import { loadFighterMeshes } from '../fighters/runtime/loadFighter'
 import { currentTarget } from '../game/combat/target'
 import { FighterController } from '../game/fighter/FighterController'
 import { ImpactEffects, type ImpactEffectsHandle } from '../game/fighter/ImpactEffects'
-import { attachKeyboard } from '../game/input/keyboard'
 import { playerInput } from '../game/input/InputState'
 import { announceAction, playerState } from '../game/playerState'
 
@@ -23,7 +22,12 @@ type FighterProps = {
 export const STATUS_EVENT = 'facebash:status'
 const announce = (text: string) => window.dispatchEvent(new CustomEvent(STATUS_EVENT, { detail: text }))
 
-const IMPACT_COLORS: Record<string, string> = { punch: '#ffd166', uppercut: '#ff8a3d', kick: '#6fd3ff' }
+const IMPACT_COLORS: Record<string, string> = {
+  punch: '#ffd166',
+  uppercut: '#ff8a3d',
+  hook: '#ff6ad5',
+  kick: '#6fd3ff',
+}
 
 /** Player-controlled, procedurally sculpted fighter. */
 export function Fighter({ position = [0, 0, 0], definition = DEFAULT_FIGHTER }: FighterProps) {
@@ -61,7 +65,6 @@ export function Fighter({ position = [0, 0, 0], definition = DEFAULT_FIGHTER }: 
     () => new FighterController(currentTarget, { x: position[0], z: position[2] }),
     [], // spawn point is fixed for the controller's lifetime
   )
-  useEffect(() => attachKeyboard(playerInput), [])
   useEffect(() => {
     const tmp = new Vector3()
     return controller.on((e) => {

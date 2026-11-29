@@ -1,25 +1,6 @@
-import type { ActionId, InputState } from './InputState'
-
-type Dir = 'up' | 'down' | 'left' | 'right'
-type Binding = Dir | 'block' | ActionId
-
-/** Physical key codes (layout independent: WASD works on AZERTY positions too). */
-export const KEY_BINDINGS: Record<string, Binding> = {
-  KeyW: 'up',
-  ArrowUp: 'up',
-  KeyS: 'down',
-  ArrowDown: 'down',
-  KeyA: 'left',
-  ArrowLeft: 'left',
-  KeyD: 'right',
-  ArrowRight: 'right',
-  ShiftLeft: 'block',
-  ShiftRight: 'block',
-  Space: 'punch',
-  KeyE: 'kick',
-  KeyQ: 'uppercut',
-  KeyR: 'reset',
-}
+import { KEY_BINDINGS, MOTION_WINDOW_MS, type CameraKey, type ControlMode } from './bindings'
+import { cameraInput } from './cameraInput'
+import type { HoldAction, InputState } from './InputState'
 
 const TEXT_INPUT_TYPES = new Set(['text', 'email', 'number', 'password', 'search', 'tel', 'url'])
 
@@ -30,39 +11,67 @@ function isTextEntry(el: EventTarget | null) {
   return el instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(el.type)
 }
 
-/** Wires window keyboard events into an InputState. Returns a detach function. */
-export function attachKeyboard(input: InputState): () => void {
-  const held = new Set<Binding>()
-  const publish = () =>
-    input.setSource('keyboard', {
-      x: (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0),
-      y: (held.has('up') ? 1 : 0) - (held.has('down') ? 1 : 0),
-      block: held.has('block'),
-    })
+/**
+ * Keyboard input source for a control mode. Translates physical keys into
+ * logical actions (plus camera keys) using KEY_BINDINGS. Returns a detach fn.
+ */
+export function attachKeyboard(input: InputState, mode: ControlMode): () => void {
+  const table = KEY_BINDINGS[mode]
+  const held = new Set<HoldAction>()
+  const camHeld = new Set<CameraKey>()
+  // recent direction presses for motion inputs (keyboard mode: back → forward → Punch)
+  const motion: { dir: 'MoveForward' | 'MoveBackward'; t: number }[] = []
+
+  const publish = () => {
+    input.setSource('keyboard', { held: new Set(held) })
+    cameraInput.yaw = (camHeld.has('CamRight') ? 1 : 0) - (camHeld.has('CamLeft') ? 1 : 0)
+    cameraInput.pitch = (camHeld.has('CamUp') ? 1 : 0) - (camHeld.has('CamDown') ? 1 : 0)
+    cameraInput.zoom = (camHeld.has('ZoomIn') ? 1 : 0) - (camHeld.has('ZoomOut') ? 1 : 0)
+  }
 
   const onDown = (e: KeyboardEvent) => {
-    const b = KEY_BINDINGS[e.code]
+    const b = table[e.code]
     if (!b || isTextEntry(e.target) || e.ctrlKey || e.metaKey || e.altKey) return
-    // modal dialogs (e.g. the face scanner) keep normal keyboard behaviour
+    // modal dialogs (settings, face scanner) keep normal keyboard behaviour
     if (document.querySelector('[role="dialog"]')) return
-    e.preventDefault()
-    // a clicked button/slider keeps focus; release it so Space doesn't press it
-    // and arrows don't move a slider, and the game keeps receiving keys
+    e.preventDefault() // no page scrolling (Space, arrows)
+    // a clicked button keeps focus; release it so Space doesn't press it again
     const active = document.activeElement
     if (active instanceof HTMLElement && active !== document.body && !isTextEntry(active)) active.blur()
-    if (b === 'up' || b === 'down' || b === 'left' || b === 'right' || b === 'block') {
-      held.add(b)
+    if ('hold' in b) {
+      if (!held.has(b.hold) && (b.hold === 'MoveForward' || b.hold === 'MoveBackward')) {
+        motion.push({ dir: b.hold, t: performance.now() })
+        if (motion.length > 3) motion.shift()
+      }
+      held.add(b.hold)
       publish()
-    } else if (!e.repeat) input.trigger(b)
+    } else if ('camera' in b) {
+      camHeld.add(b.camera)
+      publish()
+    } else if (!e.repeat) {
+      // held keys never re-trigger attacks
+      if (mode === 'keyboard' && b.trigger === 'Punch') {
+        const now = performance.now()
+        const [a, c] = motion.slice(-2)
+        if (a && c && a.dir === 'MoveBackward' && c.dir === 'MoveForward' && now - a.t < MOTION_WINDOW_MS) {
+          motion.length = 0
+          input.trigger('SpecialAttack', 2)
+          return
+        }
+      }
+      input.trigger(b.trigger, b.variant)
+    }
   }
   const onUp = (e: KeyboardEvent) => {
-    const b = KEY_BINDINGS[e.code]
+    const b = table[e.code]
     if (!b) return
-    if (held.delete(b)) publish()
+    if ('hold' in b && held.delete(b.hold)) publish()
+    if ('camera' in b && camHeld.delete(b.camera)) publish()
   }
   // never leave keys "stuck" when the window loses focus mid-press
   const releaseAll = () => {
     held.clear()
+    camHeld.clear()
     publish()
   }
   const onVisibility = () => document.hidden && releaseAll()
@@ -77,6 +86,7 @@ export function attachKeyboard(input: InputState): () => void {
     window.removeEventListener('keyup', onUp)
     window.removeEventListener('blur', releaseAll)
     document.removeEventListener('visibilitychange', onVisibility)
+    releaseAll()
     input.clearSource('keyboard')
   }
 }

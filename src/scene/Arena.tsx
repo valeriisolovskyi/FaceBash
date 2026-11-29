@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { SPAWN } from '../game/combat/target'
 import { TrainingDummy } from '../game/combat/TrainingDummy'
 import { CameraFollow, FollowPlayer, KeyLightFollow } from './CameraRig'
+import { ControlBinder } from './ControlBinder'
 import { Fighter } from './Fighter'
 
 /** Dev-only: exposes camera + controls on window.__facebash for debugging. */
@@ -120,6 +121,7 @@ export function Arena() {
         enableDamping
       />
       <CameraFollow />
+      <ControlBinder />
     </>
   )
 }

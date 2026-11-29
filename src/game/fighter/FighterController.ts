@@ -15,8 +15,22 @@
 import type { PoseLayer } from '../../fighters/runtime/stance'
 import { MOVE_RADIUS } from '../arena'
 import type { CombatTarget } from '../combat/target'
-import type { ActionId, InputState } from '../input/InputState'
-import { envelope, MOVES, movePhase, peak, sampleKeys, type Limb, type MoveDef } from './moves'
+import type { ActionEvent, InputState } from '../input/InputState'
+import { envelope, MOVES, movePhase, peak, sampleKeys, type Limb, type MoveDef, type MoveId } from './moves'
+
+/** Logical attack action → concrete move. All control modes share this. */
+function moveFor(e: ActionEvent): MoveId | null {
+  switch (e.action) {
+    case 'Punch':
+      return 'punch'
+    case 'Kick':
+      return 'kick'
+    case 'SpecialAttack':
+      return e.variant === 2 ? 'hook' : 'uppercut'
+    default:
+      return null
+  }
+}
 
 export interface ControllerConfig {
   /** m/s towards the opponent. */
@@ -59,8 +73,6 @@ export type ControllerEvent =
 const damp = (dt: number, rate: number) => 1 - Math.exp(-rate * dt)
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
-type AttackId = Exclude<ActionId, 'reset'>
-
 export class FighterController {
   readonly cfg: ControllerConfig
   x = 0
@@ -76,7 +88,7 @@ export class FighterController {
   private blockW = 0
   private blocking = false
   private move: { def: MoveDef; t: number; hit: boolean; lunged: number } | null = null
-  private buffered: AttackId | null = null
+  private buffered: MoveId | null = null
   private listeners = new Set<(e: ControllerEvent) => void>()
 
   constructor(target: CombatTarget, spawn: { x: number; z: number }, cfg: ControllerConfig = DEFAULT_CONTROLLER) {
@@ -125,18 +137,20 @@ export class FighterController {
     if (notify) this.emit({ type: 'reset' })
   }
 
-  private startMove(id: AttackId) {
+  private startMove(id: MoveId) {
     this.move = { def: MOVES[id], t: 0, hit: false, lunged: 0 }
     this.emit({ type: 'action', move: MOVES[id] })
   }
 
   update(dt: number, input: InputState): PoseLayer {
     // ---- actions: one trigger per key press (held keys never repeat) ----
-    for (const a of input.consume()) {
-      if (a === 'reset') {
+    for (const ev of input.consume()) {
+      if (ev.action === 'Reset') {
         this.reset()
         continue
       }
+      const a = moveFor(ev)
+      if (!a) continue
       if (this.move) {
         const u = this.move.t / this.move.def.duration
         if (u >= this.move.def.cancelFrom) this.buffered = a // late in recovery → queue

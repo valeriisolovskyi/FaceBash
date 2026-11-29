@@ -4,12 +4,12 @@
  * future combat system can attach hitboxes/damage to the `impact` frame.
  */
 import type { V3 } from '../../fighters/rig'
-import type { ActionId } from '../input/InputState'
 
 export type Limb = 'hand_L' | 'hand_R' | 'foot_L' | 'foot_R'
+export type MoveId = 'punch' | 'kick' | 'uppercut' | 'hook'
 
 export interface MoveDef {
-  id: ActionId
+  id: MoveId
   label: string
   /** Seconds. */
   duration: number
@@ -43,7 +43,28 @@ export function movePhase(def: MoveDef, u: number): MovePhase {
   return 'recovery'
 }
 
-export const MOVES: Record<'punch' | 'kick' | 'uppercut', MoveDef> = {
+export const MOVES: Record<MoveId, MoveDef> = {
+  hook: {
+    id: 'hook',
+    label: 'HOOK',
+    duration: 0.5,
+    speedScale: 0.3,
+    limb: 'hand_R',
+    keys: [
+      [0, [-0.12, 0.22, 0.2]],
+      [0.28, [-0.25, 0.25, 0.2]],
+      [0.55, [0.05, 0.27, 0.38]],
+      [1, [-0.12, 0.22, 0.2]],
+    ],
+    blendIn: 0.12,
+    blendOut: 0.72,
+    body: { chestYaw: 0.55, hipsYaw: 0.3, lean: 0.03 },
+    impact: 0.55,
+    active: [0.47, 0.62],
+    lunge: 0.05,
+    reach: 0.85,
+    cancelFrom: 0.75,
+  },
   punch: {
     id: 'punch',
     label: 'JAB',

@@ -1,7 +1,8 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
-import { Vector3, type DirectionalLight, type Group, type Object3D } from 'three'
+import { Spherical, Vector3, type DirectionalLight, type Group, type Object3D } from 'three'
 import { currentTarget } from '../game/combat/target'
+import { cameraInput } from '../game/input/cameraInput'
 import { playerState } from '../game/playerState'
 
 interface OrbitLike {
@@ -27,7 +28,7 @@ export function CameraFollow() {
   const last = useRef(new Vector3(0, FOCUS_HEIGHT, 0))
   const pan = useRef(new Vector3())
   const resetSeen = useRef(playerState.resetVersion)
-  const tmp = useRef({ desired: new Vector3(), delta: new Vector3(), offset: new Vector3() })
+  const tmp = useRef({ desired: new Vector3(), delta: new Vector3(), offset: new Vector3(), sph: new Spherical() })
 
   useEffect(() => {
     if (!controls) return
@@ -66,6 +67,15 @@ export function CameraFollow() {
         off.setLength(len + (need - len) * (1 - Math.exp(-3 * dt)))
         camera.position.copy(controls.target).add(off)
       }
+    }
+    // keyboard camera keys (Keyboard Only mode): orbit / tilt / zoom around the target
+    if (cameraInput.yaw || cameraInput.pitch || cameraInput.zoom) {
+      const off = tmp.current.offset.subVectors(camera.position, controls.target)
+      const sph = tmp.current.sph.setFromVector3(off)
+      sph.theta += cameraInput.yaw * 1.8 * dt
+      sph.phi = Math.min(Math.PI / 2 - 0.08, Math.max(0.2, sph.phi - cameraInput.pitch * 1.2 * dt))
+      sph.radius = Math.min(9, Math.max(1.2, sph.radius * Math.exp(-cameraInput.zoom * 1.4 * dt)))
+      camera.position.copy(controls.target).add(off.setFromSpherical(sph))
     }
     // never let the camera dip below / clip through the floor
     if (camera.position.y < MIN_CAMERA_Y) camera.position.y = MIN_CAMERA_Y
