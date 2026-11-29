@@ -18,7 +18,9 @@ import type { FighterDefinition } from '../definitions'
 import type { FighterMeshData } from '../procedural/buildFighter'
 import { BONES, EYE_OFFSET, EYE_RADIUS, HEAD_CENTER, J, type BoneName } from '../rig'
 import { hexToLinear } from '../procedural/math'
-import { addEyeFaceUV, FaceMapper, type FacePhoto } from './faceMapping'
+import type { FaceLandmarks } from '../../face/landmarker'
+import { FaceFitter, type FaceFitContext, type FaceFitOptions, type FaceFitResult } from './faceFit'
+import { addEyeFaceUV, FaceMapper } from './faceMapping'
 import { createFighterMaterials, disposeMaterials } from './materials'
 import { StancePoser } from './stance'
 
@@ -27,8 +29,15 @@ export interface FighterInstance {
   bones: Record<BoneName, Bone>
   skeleton: Skeleton
   update(time: number): void
-  /** Maps a prepared face photo onto the head; null restores the original face. */
-  setFace(photo: FacePhoto | null): void
+  /** Landmark-fits a portrait onto the head (texture + head shape + skin tone). */
+  fitFace(
+    photo: HTMLCanvasElement,
+    landmarks: FaceLandmarks,
+    opts: FaceFitOptions,
+    ctx: FaceFitContext,
+  ): Promise<FaceFitResult>
+  /** Restores the original face, head shape and skin. */
+  resetFace(): void
   dispose(): void
 }
 
@@ -62,6 +71,7 @@ export function createFighter(data: FighterMeshData, def: FighterDefinition): Fi
     g.setAttribute('skinWeight', new BufferAttribute(part.skinWeight, 4))
     if (part.uvs) g.setAttribute('uv', new BufferAttribute(part.uvs, 2))
     if (part.faceMask) g.setAttribute('faceMask', new BufferAttribute(part.faceMask, 1))
+    if (part.ao) g.setAttribute('ao', new BufferAttribute(part.ao, 1))
     g.setIndex(new BufferAttribute(part.indices, 1))
     g.computeBoundingSphere()
     geometries.push(g)
@@ -93,6 +103,13 @@ export function createFighter(data: FighterMeshData, def: FighterDefinition): Fi
     eyes.push(eye)
   }
   const faceMapper = new FaceMapper(materials, eyes, hexToLinear(def.costume.palette.skin))
+  const meshByName = (n: string) => root.children.find((c) => c.name === n) as Mesh
+  const faceFitter = new FaceFitter(
+    meshByName('head'),
+    [meshByName('hair'), meshByName('headband')],
+    eyes,
+    faceMapper,
+  )
   const buckleGeo = new RoundedBoxGeometry(0.062, 0.046, 0.012, 2, 0.004)
   geometries.push(buckleGeo)
   const buckle = new Mesh(buckleGeo, materials.buckle)
@@ -109,8 +126,10 @@ export function createFighter(data: FighterMeshData, def: FighterDefinition): Fi
     bones,
     skeleton,
     update: (t) => poser.apply(t),
-    setFace: (photo) => (photo ? faceMapper.apply(photo) : faceMapper.clear()),
+    fitFace: (photo, landmarks, opts, ctx) => faceFitter.fit(photo, landmarks, opts, ctx),
+    resetFace: () => faceFitter.reset(),
     dispose() {
+      faceFitter.dispose()
       faceMapper.dispose()
       geometries.forEach((g) => g.dispose())
       disposeMaterials(materials)

@@ -120,14 +120,31 @@ button.primary:hover:not(:disabled) {
   font-size: 13px;
   color: #ff8a80;
 }
-.face-preview {
-  align-self: center;
+.face-panel .warn {
+  margin: 0;
+  font-size: 12px;
+  color: #ffd166;
+}
+.face-panel .previews {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.face-panel figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  opacity: 0.85;
+}
+.face-panel figure canvas {
   border-radius: 8px;
-  touch-action: none;
-  cursor: grab;
+  background: #151922;
   max-width: 100%;
-  height: auto !important;
   aspect-ratio: 2 / 3;
+  height: auto !important;
 }
 .face-panel .controls {
   display: flex;
@@ -170,8 +187,8 @@ button.primary:hover:not(:disabled) {
     border-radius: 14px 14px 0 0;
     padding: 14px 16px max(14px, env(safe-area-inset-bottom));
   }
-  .face-preview {
-    width: 160px !important;
+  .face-panel figure canvas {
+    width: 104px !important;
   }
 }
 

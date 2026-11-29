@@ -203,30 +203,39 @@ function makeIrisTexture(irisHex: string): CanvasTexture {
 export interface FaceUniforms {
   faceMap: { value: Texture }
   faceAmount: { value: number }
-  skinLum: { value: number }
+  /** Linear albedo of the mapped person's skin (the photo's delit mean). */
+  faceSkin: { value: Color }
 }
 
 const FACE_VERT_DECL = /* glsl */ `
 attribute float faceMask;
+attribute float ao;
 varying float vFaceMask;
+varying float vAo;
 varying vec2 vFaceUv;
 `
 const FACE_FRAG_DECL = /* glsl */ `
 uniform sampler2D faceMap;
 uniform float faceAmount;
-uniform float skinLum;
+uniform vec3 faceSkin;
 varying float vFaceMask;
+varying float vAo;
 varying vec2 vFaceUv;
 `
-// Photo replaces painted albedo inside the face mask; the painted vertex
-// colour's darkening (baked AO in creases) is kept so the face sits in 3D.
+// With a mapped face the head's painted features (brows, lips, stubble) are
+// dropped: the head becomes the person's skin albedo x geometric AO, and the
+// delit, landmark-warped photo replaces it inside the face outline. Lighting
+// then comes only from the scene, so the face is shaded by the 3D geometry.
 const FACE_FRAG_APPLY = /* glsl */ `
 #include <color_fragment>
 if (faceAmount > 0.0) {
   vec4 photo = texture2D(faceMap, vFaceUv);
-  float w = clamp(vFaceMask * photo.a * faceAmount, 0.0, 1.0);
-  float ao = clamp(dot(vColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / skinLum, 0.45, 1.05);
-  diffuseColor.rgb = mix(diffuseColor.rgb, photo.rgb * ao, w);
+  float w = clamp(vFaceMask * photo.a, 0.0, 1.0);
+  float detail = 1.0 + (fbDetail - 0.5) * detailColor;
+  vec3 skin = faceSkin * vAo * detail;
+  // the photo keeps some of its own crease shading, so apply AO only partly
+  vec3 face = photo.rgb * mix(1.0, vAo, 0.45);
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(skin, face, w), faceAmount);
 }
 `
 
@@ -235,7 +244,7 @@ function makeFaceHook(u: FaceUniforms): ShaderHook {
     Object.assign(shader.uniforms, u)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${FACE_VERT_DECL}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFaceMask = faceMask;\nvFaceUv = uv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFaceMask = faceMask;\nvAo = ao;\nvFaceUv = uv;')
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FACE_FRAG_DECL}`)
       .replace('#include <color_fragment>', FACE_FRAG_APPLY)
@@ -265,7 +274,7 @@ export function createFighterMaterials(palette: CostumePalette): FighterMaterial
   const face: FaceUniforms = {
     faceMap: { value: blank },
     faceAmount: { value: 0 },
-    skinLum: { value: 0.2126 * r + 0.7152 * g + 0.0722 * b },
+    faceSkin: { value: new Color(r, g, b) },
   }
   return {
     face,

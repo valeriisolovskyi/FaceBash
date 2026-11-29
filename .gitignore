@@ -9,6 +9,8 @@ lerna-debug.log*
 
 node_modules
 dist
+# MediaPipe WASM runtime, copied from node_modules by scripts/copy-mediapipe.mjs
+public/mediapipe
 dist-ssr
 *.local
 

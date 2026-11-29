@@ -53,8 +53,10 @@ export interface PartData {
   skinWeight: Float32Array
   /** Head only: frontal face-mapping UVs (see FACE_UV). */
   uvs?: Float32Array
-  /** Head only: 0..1 weight for blending a mapped photo. */
+  /** Head only: 0..1 weight for blending a mapped photo (front of the head). */
   faceMask?: Float32Array
+  /** Head only: baked ambient occlusion alone (without painted colour). */
+  ao?: Float32Array
   /** Named attachment points (root space), e.g. the belt buckle. */
   anchors?: Record<string, V3>
 }
@@ -92,9 +94,17 @@ interface Piece {
   weights: WeightFn
 }
 
-function finishPart(name: string, material: MaterialSlot, pieces: Piece[], occluder: SDF): PartData {
+function finishPart(
+  name: string,
+  material: MaterialSlot,
+  pieces: Piece[],
+  occluder: SDF,
+  keepAo = false,
+): PartData {
+  const aos: Float32Array[] = []
   const chunks = pieces.map(({ mesh, paint, weights }) => {
     const ao = bakeAO(mesh, occluder)
+    aos.push(ao)
     const n = mesh.positions.length / 3
     const colors = new Float32Array(n * 3)
     for (let v = 0; v < n; v++) {
@@ -129,6 +139,14 @@ function finishPart(name: string, material: MaterialSlot, pieces: Piece[], occlu
     for (let i = 0; i < c.mesh.indices.length; i++) part.indices[io + i] = c.mesh.indices[i] + vo
     vo += n
     io += c.mesh.indices.length
+  }
+  if (keepAo) {
+    part.ao = new Float32Array(vCount)
+    let o = 0
+    for (const a of aos) {
+      part.ao.set(a, o)
+      o += a.length
+    }
   }
   return part
 }
@@ -240,7 +258,7 @@ export function buildPart(job: PartJob, palette: CostumePalette): PartData {
         polygonize(headMesh, { min: [-0.105, 1.49, -0.135], max: [0.105, 1.83, 0.145], cell: 0.0027 }),
         hiddenBy(c.band, c.hair),
       )
-      const p = finishPart('head', 'headSkin', [{ mesh: m, paint: paint.head, weights: headWeights }], c.occluder)
+      const p = finishPart('head', 'headSkin', [{ mesh: m, paint: paint.head, weights: headWeights }], c.occluder, true)
       const n = p.positions.length / 3
       p.uvs = new Float32Array(n * 2)
       p.faceMask = new Float32Array(n)
@@ -250,11 +268,9 @@ export function buildPart(job: PartJob, palette: CostumePalette): PartData {
         const lz = p.positions[v * 3 + 2] - HEAD_CENTER[2]
         p.uvs[v * 2] = 0.5 + lx / FACE_UV.width
         p.uvs[v * 2 + 1] = 0.5 + (ly - FACE_UV.yOffset) / FACE_UV.height
-        p.faceMask[v] =
-          smoothstep(0.15, 0.55, p.normals[v * 3 + 2]) *
-          smoothstep(0.02, 0.06, lz) *
-          smoothstep(0.075, 0.055, ly) *
-          smoothstep(-0.135, -0.115, ly)
+        // front of the head only (stops the frontal projection bleeding onto
+        // the back); the actual face outline comes from the warped photo's alpha
+        p.faceMask[v] = smoothstep(-0.01, 0.025, lz) * smoothstep(-0.2, 0.2, p.normals[v * 3 + 2])
       }
       return p
     }

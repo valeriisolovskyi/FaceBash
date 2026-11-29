@@ -1,14 +1,60 @@
-import type { FacePhoto } from '../fighters/runtime/faceMapping'
+import type { FaceLandmarks } from './landmarker'
 
-/** Tiny external store: the face currently applied to the player's fighter. */
-let current: FacePhoto | null = null
+export interface FaceFitRequest {
+  photo: HTMLCanvasElement
+  landmarks: FaceLandmarks
+  /** 0..1 head-shape match strength. */
+  shape: number
+  matchSkin: boolean
+}
+
+export interface FaceFitResponse {
+  /** The aligned, delit face texture as applied to the head (for preview). */
+  texture: HTMLCanvasElement
+  warnings: string[]
+}
+
+/** Implemented by the 3D fighter (it owns the renderer + head mesh). */
+export interface FaceFitService {
+  fit(req: FaceFitRequest): Promise<FaceFitResponse>
+  reset(): void
+}
+
+let service: FaceFitService | null = null
+let applied = false
+let version = 0
 const listeners = new Set<() => void>()
+const emit = () => {
+  version++
+  listeners.forEach((l) => l())
+}
 
+/** Bridge between the DOM face panel and the fighter inside the Canvas. */
 export const faceStore = {
-  get: () => current,
-  set(photo: FacePhoto | null) {
-    current = photo
-    listeners.forEach((l) => l())
+  register(s: FaceFitService) {
+    service = s
+    applied = false
+    emit()
+  },
+  unregister(s: FaceFitService) {
+    if (service !== s) return
+    service = null
+    applied = false
+    emit()
+  },
+  isReady: () => service !== null,
+  isApplied: () => applied,
+  async fit(req: FaceFitRequest) {
+    if (!service) throw new Error('The fighter is still loading.')
+    const res = await service.fit(req)
+    applied = true
+    emit()
+    return res
+  },
+  reset() {
+    service?.reset()
+    applied = false
+    emit()
   },
   subscribe(l: () => void) {
     listeners.add(l)
@@ -16,4 +62,8 @@ export const faceStore = {
       listeners.delete(l)
     }
   },
+  /** Snapshot for useSyncExternalStore. */
+  version: () => version,
 }
+
+if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__faceStore = faceStore

@@ -17,7 +17,7 @@ ctx.onmessage = (e) => {
     const t0 = performance.now()
     const part = buildPart(job, palette)
     const transfer: Transferable[] = []
-    for (const arr of [part.positions, part.normals, part.colors, part.indices, part.skinIndex, part.skinWeight, part.uvs, part.faceMask])
+    for (const arr of [part.positions, part.normals, part.colors, part.indices, part.skinIndex, part.skinWeight, part.uvs, part.faceMask, part.ao])
       if (arr) transfer.push(arr.buffer)
     ctx.postMessage({ type: 'done', job, part, ms: Math.round(performance.now() - t0) }, transfer)
   } catch (err) {

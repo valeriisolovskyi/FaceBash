@@ -1,154 +1,124 @@
-﻿import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type PointerEvent as RPointerEvent,
-  type WheelEvent as RWheelEvent,
-} from 'react'
-import { FACE_UV } from '../fighters/rig'
-import {
-  ACCEPT_ATTR,
-  autoAlign,
-  DEFAULT_TRANSFORM,
-  drawTransformed,
-  FACE_OVAL,
-  hasFaceDetector,
-  loadPhoto,
-  renderFaceTexture,
-  sampleSkinTone,
-  type FaceTransform,
-} from './faceImage'
+﻿import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ACCEPT_ATTR, loadPhoto } from './faceImage'
 import { faceStore } from './faceStore'
+import { detectFace, preloadLandmarker, type FaceLandmarks } from './landmarker'
+import { EYE_A, EYE_B, FACE_OVAL, LIPS_OUTER } from './landmarkSets'
 
-const PREVIEW_W = 240
-const PREVIEW_H = 360
+const THUMB = 132
 
-/** Draws the photo plus an alignment guide matching the fighter's face landmarks. */
-function drawPreview(canvas: HTMLCanvasElement, src: HTMLCanvasElement | null, t: FaceTransform) {
+/** Photo thumbnail with the detected landmarks (contour, eyes, lips) drawn on top. */
+function drawDetection(canvas: HTMLCanvasElement, photo: HTMLCanvasElement, lm: FaceLandmarks | null) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  const W = PREVIEW_W * dpr,
-    H = PREVIEW_H * dpr
-  if (canvas.width !== W) canvas.width = W
-  if (canvas.height !== H) canvas.height = H
+  const W = THUMB * dpr,
+    H = Math.round((THUMB * 1.5) * dpr)
+  canvas.width = W
+  canvas.height = H
   const ctx = canvas.getContext('2d')!
   ctx.fillStyle = '#151922'
   ctx.fillRect(0, 0, W, H)
-  if (src) drawTransformed(ctx, src, t, W, H)
-
-  // dim everything outside the face oval
-  ctx.save()
-  ctx.fillStyle = 'rgba(8,10,14,0.55)'
-  ctx.beginPath()
-  ctx.rect(0, 0, W, H)
-  ctx.ellipse(FACE_OVAL.cx * W, (1 - FACE_OVAL.cy) * H, FACE_OVAL.rx * W * 0.86, FACE_OVAL.ry * H * 0.86, 0, 0, Math.PI * 2)
-  ctx.fill('evenodd')
-  ctx.restore()
-
-  // guide landmarks
-  const L = FACE_UV.landmarks
-  const px = (u: number) => u * W
-  const py = (v: number) => (1 - v) * H
-  ctx.lineWidth = 1.5 * dpr
-  ctx.strokeStyle = 'rgba(255,214,90,0.9)'
-  ctx.fillStyle = 'rgba(255,214,90,0.9)'
-  for (const [u, v] of [L.leftEye, L.rightEye]) {
-    ctx.beginPath()
-    ctx.arc(px(u), py(v), 7 * dpr, 0, Math.PI * 2)
-    ctx.stroke()
+  // frame the face (or the whole photo when nothing was found)
+  let cx = photo.width / 2,
+    cy = photo.height / 2,
+    span = Math.max(photo.width, photo.height / 1.5)
+  if (lm) {
+    const xs = FACE_OVAL.map((i) => lm.points[i].x),
+      ys = FACE_OVAL.map((i) => lm.points[i].y)
+    cx = (Math.min(...xs) + Math.max(...xs)) / 2
+    cy = (Math.min(...ys) + Math.max(...ys)) / 2
+    span = Math.max(Math.max(...xs) - Math.min(...xs), (Math.max(...ys) - Math.min(...ys)) / 1.5) * 1.35
   }
-  ctx.setLineDash([4 * dpr, 4 * dpr])
-  const hline = (v: number, half: number) => {
-    ctx.beginPath()
-    ctx.moveTo(px(0.5 - half), py(v))
-    ctx.lineTo(px(0.5 + half), py(v))
-    ctx.stroke()
+  const s = W / span
+  ctx.setTransform(s, 0, 0, s, W / 2 - cx * s, H / 2 - cy * s)
+  ctx.drawImage(photo, 0, 0)
+  if (lm) {
+    ctx.lineWidth = 1.5 / s
+    ctx.strokeStyle = 'rgba(255,214,90,0.9)'
+    for (const poly of [FACE_OVAL, EYE_A, EYE_B, LIPS_OUTER]) {
+      ctx.beginPath()
+      poly.forEach((i, k) => (k ? ctx.lineTo(lm.points[i].x, lm.points[i].y) : ctx.moveTo(lm.points[i].x, lm.points[i].y)))
+      ctx.closePath()
+      ctx.stroke()
+    }
   }
-  hline(L.leftEye[1], 0.36)
-  hline(L.mouthCenter[1], 0.14)
-  hline(L.chin[1], 0.1)
-  ctx.beginPath()
-  ctx.moveTo(px(0.5), py(L.brows[1]))
-  ctx.lineTo(px(0.5), py(L.chin[1]))
-  ctx.stroke()
-  ctx.setLineDash([])
-  ctx.beginPath()
-  ctx.arc(px(0.5), py(L.noseTip[1]), 3 * dpr, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.font = `${10 * dpr}px system-ui, sans-serif`
-  ctx.fillText('eyes', px(0.5 + 0.38), py(L.leftEye[1]) + 3 * dpr)
-  ctx.fillText('mouth', px(0.5 + 0.16), py(L.mouthCenter[1]) + 3 * dpr)
-  ctx.fillText('chin', px(0.5 + 0.12), py(L.chin[1]) + 3 * dpr)
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
 }
 
 export function FacePanel() {
   const [open, setOpen] = useState(false)
-  const [src, setSrc] = useState<HTMLCanvasElement | null>(null)
-  const [t, setT] = useState<FaceTransform>(DEFAULT_TRANSFORM)
+  const [photo, setPhoto] = useState<HTMLCanvasElement | null>(null)
+  const [landmarks, setLandmarks] = useState<FaceLandmarks | null>(null)
+  const [result, setResult] = useState<HTMLCanvasElement | null>(null)
+  const [warnings, setWarnings] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [shape, setShape] = useState(0.7)
   const [matchSkin, setMatchSkin] = useState(true)
-  const applied = useSyncExternalStore(faceStore.subscribe, faceStore.get) !== null
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+  useSyncExternalStore(faceStore.subscribe, faceStore.version)
+  const ready = faceStore.isReady()
+  const applied = faceStore.isApplied()
+  const detRef = useRef<HTMLCanvasElement>(null)
+  const resRef = useRef<HTMLCanvasElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  const pointers = useRef(new Map<number, { x: number; y: number }>())
 
   useEffect(() => {
-    if (canvasRef.current) drawPreview(canvasRef.current, src, t)
-  }, [src, t, open])
+    if (open) preloadLandmarker()
+  }, [open])
+  useEffect(() => {
+    if (detRef.current && photo) drawDetection(detRef.current, photo, landmarks)
+  }, [photo, landmarks, open])
+  useEffect(() => {
+    const c = resRef.current
+    if (!c || !result) return
+    c.width = result.width
+    c.height = result.height
+    const ctx = c.getContext('2d')!
+    ctx.fillStyle = '#151922'
+    ctx.fillRect(0, 0, c.width, c.height)
+    ctx.drawImage(result, 0, 0)
+  }, [result, open])
 
-  const onFile = useCallback(async (file: File | undefined) => {
+  const apply = useCallback(
+    async (img: HTMLCanvasElement, lm: FaceLandmarks) => {
+      setBusy('Fitting face to the 3D head…')
+      setError(null)
+      try {
+        const res = await faceStore.fit({ photo: img, landmarks: lm, shape, matchSkin })
+        setResult(res.texture)
+        setWarnings(res.warnings)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Could not apply that face.')
+      } finally {
+        setBusy(null)
+      }
+    },
+    [shape, matchSkin],
+  )
+
+  const onFile = async (file: File | undefined) => {
+    if (fileRef.current) fileRef.current.value = ''
     if (!file) return
     setError(null)
-    setBusy(true)
+    setWarnings([])
+    setResult(null)
+    setLandmarks(null)
     try {
+      setBusy('Loading photo…')
       const img = await loadPhoto(file)
-      setSrc(img)
-      setT((await autoAlign(img)) ?? DEFAULT_TRANSFORM)
+      setPhoto(img)
+      setBusy('Detecting facial landmarks…')
+      const lm = await detectFace(img)
+      if (!lm) {
+        setError('No face found. Use a clear, front-facing portrait with the whole face visible.')
+        return
+      }
+      setLandmarks(lm)
+      await apply(img, lm)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load that image.')
     } finally {
-      setBusy(false)
-      if (fileRef.current) fileRef.current.value = ''
-    }
-  }, [])
-
-  const apply = () => {
-    if (!src) return
-    try {
-      const canvas = renderFaceTexture(src, t)
-      faceStore.set({ canvas, skinTone: matchSkin ? sampleSkinTone(canvas) : null })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not apply that face.')
+      setBusy(null)
     }
   }
-
-  // ---- direct manipulation: drag to move, wheel / pinch to zoom ----
-  const onPointerDown = (e: RPointerEvent) => {
-    ;(e.target as Element).setPointerCapture(e.pointerId)
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
-  }
-  const onPointerMove = (e: RPointerEvent) => {
-    const map = pointers.current
-    const prev = map.get(e.pointerId)
-    if (!prev) return
-    const rect = (e.target as HTMLElement).getBoundingClientRect()
-    if (map.size === 1) {
-      const dx = (e.clientX - prev.x) / rect.width,
-        dy = (e.clientY - prev.y) / rect.height
-      setT((s) => ({ ...s, x: s.x + dx, y: s.y + dy }))
-    } else if (map.size === 2) {
-      const other = [...map.entries()].find(([id]) => id !== e.pointerId)![1]
-      const before = Math.hypot(prev.x - other.x, prev.y - other.y)
-      const after = Math.hypot(e.clientX - other.x, e.clientY - other.y)
-      if (before > 0) setT((s) => ({ ...s, zoom: clampZoom(s.zoom * (after / before)) }))
-    }
-    map.set(e.pointerId, { x: e.clientX, y: e.clientY })
-  }
-  const onPointerUp = (e: RPointerEvent) => pointers.current.delete(e.pointerId)
-  const onWheel = (e: RWheelEvent) =>
-    setT((s) => ({ ...s, zoom: clampZoom(s.zoom * Math.exp(-e.deltaY * 0.0015)) }))
 
   return (
     <>
@@ -158,89 +128,67 @@ export function FacePanel() {
       {open && (
         <aside className="face-panel" aria-label="Face mapping">
           <h2>Face mapping</h2>
-          <p className="hint">Photos are processed on this device only and never uploaded.</p>
+          <p className="hint">Detection and mapping run on this device only. Photos are never uploaded.</p>
 
-          <input
-            ref={fileRef}
-            type="file"
-            accept={ACCEPT_ATTR}
-            hidden
-            onChange={(e) => onFile(e.target.files?.[0])}
-          />
-          <button className="primary" onClick={() => fileRef.current?.click()} disabled={busy}>
-            {busy ? 'Loading…' : src ? 'Choose another photo' : 'Upload photo'}
+          <input ref={fileRef} type="file" accept={ACCEPT_ATTR} hidden onChange={(e) => onFile(e.target.files?.[0])} />
+          <button className="primary" onClick={() => fileRef.current?.click()} disabled={!!busy || !ready}>
+            {!ready ? 'Fighter loading…' : photo ? 'Choose another photo' : 'Upload photo'}
           </button>
+          {busy && <p className="hint">{busy}</p>}
           {error && <p className="error">{error}</p>}
 
-          <canvas
-            ref={canvasRef}
-            className="face-preview"
-            style={{ width: PREVIEW_W, height: PREVIEW_H }}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            onWheel={onWheel}
-          />
-          {src ? (
-            <p className="hint">Drag to move · scroll / pinch to zoom. Put your eyes in the circles, mouth on the line.</p>
+          {photo ? (
+            <div className="previews">
+              <figure>
+                <canvas ref={detRef} style={{ width: THUMB, height: THUMB * 1.5 }} />
+                <figcaption>{landmarks ? 'Detected landmarks' : 'Photo'}</figcaption>
+              </figure>
+              <figure>
+                <canvas ref={resRef} style={{ width: THUMB, height: THUMB * 1.5 }} />
+                <figcaption>{result ? 'Aligned to 3D head' : '—'}</figcaption>
+              </figure>
+            </div>
           ) : (
-            <p className="hint">Use a front-facing portrait with even lighting (JPG, PNG or WEBP).</p>
+            <p className="hint">
+              Use a sharp, front-facing portrait: even light, neutral expression, mouth closed, no glasses
+              (JPG, PNG or WEBP).
+            </p>
           )}
+          {warnings.map((w) => (
+            <p key={w} className="warn">
+              {w}
+            </p>
+          ))}
 
-          {src && (
+          {landmarks && (
             <div className="controls">
               <label>
-                Zoom
-                <input
-                  type="range"
-                  min={-1.2}
-                  max={1.6}
-                  step={0.01}
-                  value={Math.log(t.zoom)}
-                  onChange={(e) => setT({ ...t, zoom: Math.exp(+e.target.value) })}
-                />
-              </label>
-              <label>
-                Rotate
-                <input
-                  type="range"
-                  min={-30}
-                  max={30}
-                  step={0.5}
-                  value={(t.rotation * 180) / Math.PI}
-                  onChange={(e) => setT({ ...t, rotation: (+e.target.value * Math.PI) / 180 })}
-                />
-              </label>
-              <label>
-                Face height
-                <input
-                  type="range"
-                  min={0.88}
-                  max={1.12}
-                  step={0.005}
-                  value={t.stretch}
-                  onChange={(e) => setT({ ...t, stretch: +e.target.value })}
-                />
+                Head shape match: {Math.round(shape * 100)}%
+                <input type="range" min={0} max={1} step={0.05} value={shape} onChange={(e) => setShape(+e.target.value)} />
               </label>
               <label className="check">
                 <input type="checkbox" checked={matchSkin} onChange={(e) => setMatchSkin(e.target.checked)} />
-                Match body skin tone
+                Match body skin tone to face
               </label>
-              <div className="row">
-                {hasFaceDetector() && (
-                  <button onClick={async () => setT((await autoAlign(src)) ?? t)}>Auto-align</button>
-                )}
-                <button onClick={() => setT(DEFAULT_TRANSFORM)}>Reset crop</button>
-              </div>
             </div>
           )}
 
           <div className="row">
-            <button className="primary" onClick={apply} disabled={!src}>
+            <button
+              className="primary"
+              onClick={() => photo && landmarks && apply(photo, landmarks)}
+              disabled={!photo || !landmarks || !!busy}
+            >
               Apply face
             </button>
-            <button onClick={() => faceStore.set(null)} disabled={!applied}>
+            <button
+              onClick={() => {
+                faceStore.reset()
+                setResult(null)
+                setWarnings([])
+              }}
+              disabled={!applied || !!busy}
+            >
               Reset
             </button>
           </div>
@@ -249,5 +197,3 @@ export function FacePanel() {
     </>
   )
 }
-
-const clampZoom = (z: number) => Math.min(5, Math.max(0.3, z))

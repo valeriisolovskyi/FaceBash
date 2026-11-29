@@ -9,9 +9,12 @@ import { Fighter } from './Fighter'
 function DevHandles() {
   const camera = useThree((s) => s.camera)
   const controls = useThree((s) => s.controls)
+  const gl = useThree((s) => s.gl)
+  const scene = useThree((s) => s.scene)
   useEffect(() => {
-    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__facebash = { camera, controls }
-  }, [camera, controls])
+    if (import.meta.env.DEV)
+      (window as unknown as Record<string, unknown>).__facebash = { camera, controls, gl, scene }
+  }, [camera, controls, gl, scene])
   return null
 }
 
