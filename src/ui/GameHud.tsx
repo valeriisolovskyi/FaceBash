@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { ACTION_EVENT } from '../game/playerState'
 
 const CONTROLS: [string, string][] = [
-  ['WASD', 'Move'],
+  ['W / S', 'Advance / retreat'],
+  ['A / D', 'Sidestep'],
   ['Mouse drag', 'Camera'],
   ['Wheel', 'Zoom'],
   ['Right drag', 'Pan'],

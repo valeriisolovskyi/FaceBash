@@ -2,6 +2,8 @@
 export const playerState = {
   x: 0,
   z: 0,
+  /** Current ground speed (m/s). */
+  speed: 0,
   /** Incremented on R / reset so the camera can drop its pan offset. */
   resetVersion: 0,
 }

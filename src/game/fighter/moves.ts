@@ -25,6 +25,22 @@ export interface MoveDef {
   body: { hipsYaw?: number; chestYaw?: number; lean?: number; hipsDrop?: number }
   /** Normalised time of the strike (drives hit feedback; later: hit detection). */
   impact: number
+  /** Active (hitting) window around the impact, normalised: [start, end]. */
+  active: [number, number]
+  /** Forward root motion over the startup+active phase (metres). */
+  lunge: number
+  /** Reach from the fighter's centre at impact (metres), for the training target. */
+  reach: number
+  /** Normalised time after which the next attack may be buffered. */
+  cancelFrom: number
+}
+
+export type MovePhase = 'startup' | 'active' | 'recovery'
+
+export function movePhase(def: MoveDef, u: number): MovePhase {
+  if (u < def.active[0]) return 'startup'
+  if (u <= def.active[1]) return 'active'
+  return 'recovery'
 }
 
 export const MOVES: Record<'punch' | 'kick' | 'uppercut', MoveDef> = {
@@ -43,6 +59,10 @@ export const MOVES: Record<'punch' | 'kick' | 'uppercut', MoveDef> = {
     blendOut: 0.6,
     body: { chestYaw: -0.25, hipsYaw: -0.08, lean: 0.06 },
     impact: 0.4,
+    active: [0.32, 0.5],
+    lunge: 0.06,
+    reach: 0.95,
+    cancelFrom: 0.55,
   },
   uppercut: {
     id: 'uppercut',
@@ -60,6 +80,10 @@ export const MOVES: Record<'punch' | 'kick' | 'uppercut', MoveDef> = {
     blendOut: 0.72,
     body: { chestYaw: 0.4, hipsYaw: 0.25, hipsDrop: 0.03, lean: -0.04 },
     impact: 0.58,
+    active: [0.5, 0.66],
+    lunge: 0.1,
+    reach: 0.8,
+    cancelFrom: 0.75,
   },
   kick: {
     id: 'kick',
@@ -78,6 +102,10 @@ export const MOVES: Record<'punch' | 'kick' | 'uppercut', MoveDef> = {
     blendOut: 0.85,
     body: { lean: -0.16, hipsYaw: 0.3, hipsDrop: -0.03 },
     impact: 0.5,
+    active: [0.44, 0.6],
+    lunge: 0.04,
+    reach: 1.15,
+    cancelFrom: 0.8,
   },
 }
 

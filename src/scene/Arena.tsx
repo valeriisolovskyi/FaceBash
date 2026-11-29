@@ -3,6 +3,8 @@ import { useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { PMREMGenerator, type DirectionalLight, type PerspectiveCamera } from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { SPAWN } from '../game/combat/target'
+import { TrainingDummy } from '../game/combat/TrainingDummy'
 import { CameraFollow, FollowPlayer, KeyLightFollow } from './CameraRig'
 import { Fighter } from './Fighter'
 
@@ -103,7 +105,8 @@ export function Arena() {
         <ContactShadows position={[0, 0.003, 0]} opacity={0.5} scale={4} blur={2.4} far={3} />
       </FollowPlayer>
 
-      <Fighter position={[0, 0, 0]} />
+      <TrainingDummy />
+      <Fighter position={[SPAWN.player.x, 0, SPAWN.player.z]} />
 
       {/* left drag: orbit · wheel: zoom · right drag: pan (bounded, follows the fighter) */}
       <OrbitControls

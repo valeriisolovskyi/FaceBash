@@ -22,7 +22,7 @@ function App() {
         shadows="percentage"
         // Cap pixel ratio at 2 so high-DPI phones stay smooth
         dpr={[1, 2]}
-        camera={{ position: [0.9, 1.65, 3.6], fov: 50, near: 0.05, far: 100 }}
+        camera={{ position: [-0.4, 1.75, 3.9], fov: 50, near: 0.05, far: 100 }}
       >
         <Arena />
       </Canvas>

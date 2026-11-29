@@ -1,6 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { Vector3, type DirectionalLight, type Group, type Object3D } from 'three'
+import { currentTarget } from '../game/combat/target'
 import { playerState } from '../game/playerState'
 
 interface OrbitLike {
@@ -9,6 +10,8 @@ interface OrbitLike {
 }
 
 const FOCUS_HEIGHT = 1.05
+/** 0 = focus on the player, 1 = on the opponent. */
+const FOCUS_BIAS = 0.35
 const MAX_PAN = 1.5
 const MIN_CAMERA_Y = 0.25
 
@@ -24,7 +27,7 @@ export function CameraFollow() {
   const last = useRef(new Vector3(0, FOCUS_HEIGHT, 0))
   const pan = useRef(new Vector3())
   const resetSeen = useRef(playerState.resetVersion)
-  const tmp = useRef({ desired: new Vector3(), delta: new Vector3() })
+  const tmp = useRef({ desired: new Vector3(), delta: new Vector3(), offset: new Vector3() })
 
   useEffect(() => {
     if (!controls) return
@@ -45,10 +48,25 @@ export function CameraFollow() {
       resetSeen.current = playerState.resetVersion
       pan.current.set(0, 0, 0)
     }
-    desired.set(playerState.x, FOCUS_HEIGHT, playerState.z).add(pan.current)
-    d.subVectors(desired, controls.target).multiplyScalar(1 - Math.exp(-7 * dt))
+    // frame the fight: focus between the player and the opponent (player-weighted)
+    const t = currentTarget.position
+    desired
+      .set(playerState.x + (t.x - playerState.x) * FOCUS_BIAS, FOCUS_HEIGHT, playerState.z + (t.z - playerState.z) * FOCUS_BIAS)
+      .add(pan.current)
+    d.subVectors(desired, controls.target).multiplyScalar(1 - Math.exp(-6 * dt))
     controls.target.add(d)
     camera.position.add(d)
+    // while moving, keep far enough back to see both fighters (zoom in freely when idle)
+    if (playerState.speed > 0.2) {
+      const sep = Math.hypot(t.x - playerState.x, t.z - playerState.z)
+      const need = 1.9 + sep * 1.1
+      const off = tmp.current.offset.subVectors(camera.position, controls.target)
+      const len = off.length()
+      if (len < need) {
+        off.setLength(len + (need - len) * (1 - Math.exp(-3 * dt)))
+        camera.position.copy(controls.target).add(off)
+      }
+    }
     // never let the camera dip below / clip through the floor
     if (camera.position.y < MIN_CAMERA_Y) camera.position.y = MIN_CAMERA_Y
     last.current.copy(controls.target)

@@ -39,8 +39,13 @@ export interface PoseLayer {
   chestYaw?: number
   hands?: Partial<Record<'L' | 'R', LimbOverride>>
   feet?: Partial<Record<'L' | 'R', LimbOverride>>
-  /** Walking cycle: phase in radians, amount 0..1 (scales stride + lift). */
-  gait?: { phase: number; amount: number }
+  /**
+   * Stepping cycle. phase 0..1 (left foot plants at 0, right at 0.5),
+   * amount 0..1 blends the gait in, dir = local travel direction (x, z),
+   * stride = half step length in metres. During each foot's stance half the
+   * foot moves backwards at exactly the body speed, so it stays planted.
+   */
+  gait?: { phase: number; amount: number; dir: [number, number]; stride: number }
 }
 
 const EMPTY_LAYER: PoseLayer = {}
@@ -170,14 +175,15 @@ export class StancePoser {
     }
     const bob = 0.5 + 0.5 * Math.sin(t * 2.6)
     const sway = Math.sin(t * 1.3)
-    const gait = layer.gait ?? { phase: 0, amount: 0 }
-    const stepBob = 0.012 * gait.amount * Math.abs(Math.sin(gait.phase))
+    const gait = layer.gait ?? { phase: 0, amount: 0, dir: [0, 1] as [number, number], stride: 0 }
+    // body dips slightly as each foot plants (twice per cycle)
+    const stepBob = 0.01 * gait.amount * (0.5 + 0.5 * Math.cos(gait.phase * Math.PI * 4))
     const lean = layer.lean ?? 0
 
     b.hips.position.y -= c.hipsDrop + 0.014 * bob * (1 - gait.amount) + stepBob + (layer.hipsDrop ?? 0)
     b.hips.position.x += 0.01 * sway
     b.hips.rotation.set(0.03, c.hipsYaw + 0.02 * sway + (layer.hipsYaw ?? 0), 0.01 * sway)
-    b.spine.rotation.set(c.spineLean + 0.01 * bob + lean * 0.5 + 0.05 * gait.amount, c.spineYaw, 0)
+    b.spine.rotation.set(c.spineLean + 0.01 * bob + lean * 0.5 + 0.03 * gait.amount * gait.dir[1], c.spineYaw, 0)
     b.chest.rotation.set(
       c.chestLean + 0.012 * bob + lean * 0.5,
       c.chestYaw - 0.015 * sway + (layer.chestYaw ?? 0),
@@ -193,11 +199,23 @@ export class StancePoser {
       const sign = s === 'L' ? 1 : -1
       const m = (v: V3): V3 => [v[0] * sign, v[1], v[2]]
       const target = new Vector3(...f.pos)
-      // walking: alternate feet stride along the facing direction and lift
-      if (gait.amount > 0) {
-        const s2 = Math.sin(gait.phase) * sign
-        target.z += 0.11 * gait.amount * s2
-        target.y += 0.06 * gait.amount * Math.max(0, Math.cos(gait.phase) * sign)
+      // stepping: stance half = foot slides back linearly (planted on the
+      // ground while the body moves), swing half = lift and reach forward
+      if (gait.amount > 0 && gait.stride > 0) {
+        const p = (gait.phase + (s === 'L' ? 0 : 0.5)) % 1
+        let off: number, lift: number
+        if (p < 0.5) {
+          off = 1 - 4 * p
+          lift = 0
+        } else {
+          const u = (p - 0.5) * 2
+          off = -1 + 2 * (u * u * (3 - 2 * u))
+          lift = Math.sin(Math.PI * u)
+        }
+        const a = gait.stride * off * gait.amount
+        target.x += gait.dir[0] * a
+        target.z += gait.dir[1] * a
+        target.y += 0.05 * lift * gait.amount
       }
       const ov = layer.feet?.[s]
       if (ov && ov.w > 0) target.lerp(new Vector3(...ov.pos), ov.w)

@@ -7,6 +7,7 @@ import { DEFAULT_FIGHTER, type FighterDefinition } from '../fighters/definitions
 import type { FighterMeshData } from '../fighters/procedural/buildFighter'
 import { createFighter } from '../fighters/runtime/createFighter'
 import { loadFighterMeshes } from '../fighters/runtime/loadFighter'
+import { currentTarget } from '../game/combat/target'
 import { FighterController } from '../game/fighter/FighterController'
 import { ImpactEffects, type ImpactEffectsHandle } from '../game/fighter/ImpactEffects'
 import { attachKeyboard } from '../game/input/keyboard'
@@ -57,7 +58,7 @@ export function Fighter({ position = [0, 0, 0], definition = DEFAULT_FIGHTER }: 
 
   // ---- controls -------------------------------------------------------------
   const controller = useMemo(
-    () => new FighterController({ x: position[0], z: position[2], yaw: 0 }),
+    () => new FighterController(currentTarget, { x: position[0], z: position[2] }),
     [], // spawn point is fixed for the controller's lifetime
   )
   useEffect(() => attachKeyboard(playerInput), [])
@@ -71,7 +72,8 @@ export function Fighter({ position = [0, 0, 0], definition = DEFAULT_FIGHTER }: 
         announceAction('RESET')
       } else if (e.type === 'impact' && fighter) {
         fighter.bones[e.limb].getWorldPosition(tmp)
-        impacts.current?.spawn(tmp, IMPACT_COLORS[e.move.id])
+        // full ring on contact with the target, a faint one on a whiff
+        impacts.current?.spawn(tmp, e.connected ? IMPACT_COLORS[e.move.id] : '#5a6478')
       }
     })
   }, [controller, fighter])
@@ -88,16 +90,15 @@ export function Fighter({ position = [0, 0, 0], definition = DEFAULT_FIGHTER }: 
     return () => faceStore.unregister(service)
   }, [fighter, gl])
 
-  const camDir = useMemo(() => new Vector3(), [])
   useFrame((state, delta) => {
     if (!fighter) return
     const dt = Math.min(delta, 1 / 20) // avoid jumps after tab switches
-    state.camera.getWorldDirection(camDir)
-    const layer = controller.update(dt, playerInput, { x: camDir.x, z: camDir.z })
+    const layer = controller.update(dt, playerInput)
     fighter.root.position.set(controller.x, position[1], controller.z)
     fighter.root.rotation.y = controller.yaw
     playerState.x = controller.x
     playerState.z = controller.z
+    playerState.speed = controller.speed
     fighter.update(state.clock.elapsedTime, layer)
   })
 
