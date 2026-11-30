@@ -13,7 +13,7 @@ interface OrbitLike {
 
 const FOCUS_HEIGHT = 1.05
 /** 0 = focus on the player, 1 = on the opponent. */
-const FOCUS_BIAS = 0.35
+const FOCUS_BIAS = 0.5
 const MAX_PAN = 1.5
 const MIN_CAMERA_Y = 0.25
 
@@ -64,10 +64,11 @@ export function CameraFollow() {
     d.subVectors(desired, controls.target).multiplyScalar(1 - Math.exp(-6 * dt))
     controls.target.add(d)
     camera.position.add(d)
-    // while moving, keep far enough back to see both fighters (zoom in freely when idle)
-    if (playerState.speed > 0.2) {
+    // fighting-game framing: always stay far enough back to keep both fighters
+    // (head to boots) in frame; the user can still orbit and zoom out freely
+    {
       const sep = Math.hypot(t.x - playerState.x, t.z - playerState.z)
-      const need = 1.9 + sep * 1.1
+      const need = 2.4 + sep * 1.05
       const off = tmp.current.offset.subVectors(camera.position, controls.target)
       const len = off.length()
       if (len < need) {

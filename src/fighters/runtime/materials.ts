@@ -102,6 +102,8 @@ uniform float detailBump;
 uniform vec3 tintColor;
 uniform float tintAmount;
 uniform float tintBaseLum;
+uniform vec3 fbRimColor;
+uniform float fbRimStrength;
 varying vec3 vDetailPos;
 varying vec3 vDetailNormal;
 float fbSampleDetail() {
@@ -122,6 +124,22 @@ vec3 fbPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir) {
 `
 
 type ShaderHook = (shader: WebGLProgramParametersWithUniforms) => void
+
+/**
+ * Arcade rim light shared by every fighter material: a fresnel edge in the
+ * arena's rim colour so the fighters read clearly against a busy backdrop.
+ */
+export const fighterRim = {
+  color: { value: new Color('#ffb27a') },
+  strength: { value: 0.35 },
+}
+const RIM_APPLY = /* glsl */ `
+#include <emissivemap_fragment>
+{
+  float fbRim = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+  totalEmissiveRadiance += fbRimColor * pow(fbRim, 3.0) * fbRimStrength;
+}
+`
 
 export interface TintUniforms {
   tintColor: { value: Color }
@@ -153,6 +171,8 @@ function withDetail<T extends MeshStandardMaterial>(
   mat.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     extra?.hook(shader)
     Object.assign(shader.uniforms, tint)
+    shader.uniforms.fbRimColor = fighterRim.color
+    shader.uniforms.fbRimStrength = fighterRim.strength
     shader.uniforms.detailMap = { value: detailTexture(opts.pattern) }
     shader.uniforms.detailScale = { value: opts.scale }
     shader.uniforms.detailColor = { value: opts.color }
@@ -171,6 +191,7 @@ function withDetail<T extends MeshStandardMaterial>(
         '#include <map_fragment>\nfloat fbDetail = fbSampleDetail();\ndiffuseColor.rgb *= 1.0 + (fbDetail - 0.5) * detailColor;',
       )
       .replace('#include <color_fragment>', `#include <color_fragment>\n${TINT_APPLY}`)
+      .replace('#include <emissivemap_fragment>', RIM_APPLY)
       .replace(
         '#include <roughnessmap_fragment>',
         '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (1.0 + (fbDetail - 0.5) * detailRough), 0.04, 1.0);',

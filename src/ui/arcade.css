@@ -1374,7 +1374,7 @@ kbd {
 }
 
 /* ==========================================================================
-   Fight HUD — minimal: names, bars, timer
+   Fight HUD — portraits, nameplates, bars, timer, round, score
    ========================================================================== */
 .fight-hud {
   height: 100%;
@@ -1384,31 +1384,153 @@ kbd {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: start;
-  gap: 10px;
+  gap: 14px;
 }
-.hb {
+.hud-side {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
 }
 .hb-p2 {
-  align-items: flex-end;
+  flex-direction: row-reverse;
+}
+.hud-portrait {
+  flex: none;
+  width: 66px;
+  height: 66px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 900;
+  background: linear-gradient(160deg, #2b2b32, #0b0b0d);
+  transform: skewX(-10deg);
+  box-shadow:
+    inset 0 0 0 3px var(--red),
+    4px 4px 0 var(--black);
+}
+.hb-p2 .hud-portrait {
+  transform: skewX(10deg);
+  box-shadow:
+    inset 0 0 0 3px var(--cyan),
+    -4px 4px 0 var(--black);
+}
+.hud-portrait img {
+  width: 124%;
+  height: 100%;
+  margin-left: -12%;
+  object-fit: cover;
+  transform: skewX(10deg);
+}
+.hb-p2 .hud-portrait img {
+  transform: skewX(-10deg) scaleX(-1);
+}
+.hb.danger .hud-portrait {
+  animation: pulse 0.5s ease-in-out infinite;
+}
+.hud-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hud-nameplate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hb-p2 .hud-nameplate {
+  flex-direction: row-reverse;
+}
+.hud-tag {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--black);
+  background: var(--red);
+  padding: 0 6px;
+  transform: skewX(-14deg);
+}
+.hb-p2 .hud-tag {
+  background: var(--cyan);
 }
 .hb-name {
-  font-size: 17px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 19px;
   font-weight: 900;
   font-style: italic;
   letter-spacing: 0.04em;
+  line-height: 1;
   text-shadow: 2px 2px 0 var(--black);
 }
 .hb-track {
   position: relative;
   width: 100%;
-  height: 16px;
-  background: rgba(5, 5, 6, 0.75);
+  height: 20px;
+  background: linear-gradient(180deg, rgba(40, 40, 46, 0.9), rgba(5, 5, 6, 0.9));
   transform: skewX(-24deg);
-  box-shadow: inset 0 0 0 2px rgba(245, 242, 234, 0.55);
+  box-shadow:
+    inset 0 0 0 2px rgba(245, 242, 234, 0.7),
+    3px 3px 0 var(--black);
   overflow: hidden;
+}
+.hb-ticks {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), rgba(0, 0, 0, 0.5) calc(10% - 2px) 10%);
+  pointer-events: none;
+}
+.hud-sub {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: var(--ink-dim);
+  text-shadow: 1px 1px 0 var(--black);
+}
+.hud-sub b {
+  margin-left: 4px;
+  font-size: 15px;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  color: var(--acid);
+  font-variant-numeric: tabular-nums;
+}
+.hb-p2 .hud-sub {
+  text-align: right;
+}
+.hb-p2 .hud-sub b {
+  color: var(--orange);
+}
+.hud-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.hud-logo {
+  font-size: 13px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  transform: skewX(-8deg);
+  text-shadow: 2px 2px 0 var(--black);
+}
+.hud-logo b {
+  color: var(--orange);
+}
+.hud-round {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  color: var(--black);
+  background: var(--ink);
+  padding: 1px 10px;
+  transform: skewX(-14deg);
 }
 .hb-p2 .hb-track {
   transform: skewX(24deg) scaleX(-1);
@@ -1425,7 +1547,9 @@ kbd {
   transition: width 0.6s ease-in 0.3s;
 }
 .hb-fill {
-  background: linear-gradient(90deg, var(--orange), #ffb000 60%, var(--acid));
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.18)),
+    linear-gradient(90deg, var(--orange), #ffb000 60%, var(--acid));
   transition: width 0.1s;
 }
 .hb.danger .hb-fill {
@@ -1438,17 +1562,21 @@ kbd {
   }
 }
 .hud-timer {
-  min-width: 70px;
-  padding: 0 10px 2px;
+  min-width: 86px;
+  padding: 2px 12px 3px;
   text-align: center;
-  font-size: 46px;
+  font-size: 52px;
   font-weight: 900;
   font-style: italic;
   font-stretch: 62%;
   line-height: 1;
   color: var(--acid);
-  background: rgba(5, 5, 6, 0.8);
-  transform: skewX(-10deg);
+  background: linear-gradient(180deg, #24242a, #070708);
+  clip-path: polygon(10% 0, 90% 0, 100% 100%, 0 100%);
+  box-shadow:
+    inset 0 -3px 0 var(--orange),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  text-shadow: 3px 3px 0 var(--black);
   font-variant-numeric: tabular-nums;
 }
 .hud-timer.low {
@@ -1457,8 +1585,8 @@ kbd {
 }
 .combo-tag {
   position: absolute;
-  left: 0;
-  top: 56px;
+  left: 76px;
+  top: 100px;
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -1603,7 +1731,7 @@ kbd {
 .pause-btn {
   position: absolute;
   left: 50%;
-  top: 60px;
+  top: 100px;
   transform: translateX(-50%) skewX(-10deg);
   border: none;
   background: rgba(5, 5, 6, 0.6);
@@ -2608,14 +2736,35 @@ kbd {
     width: 76px;
     height: 88px;
   }
+  .hud-top {
+    gap: 6px;
+  }
+  .hud-side {
+    gap: 6px;
+  }
+  .hud-portrait {
+    width: 38px;
+    height: 38px;
+  }
+  .hud-tag,
+  .hud-logo {
+    display: none;
+  }
   .hb-name {
     font-size: 13px;
   }
   .hb-track {
     height: 12px;
   }
+  .hud-sub {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
+  .hud-sub b {
+    font-size: 12px;
+  }
   .hud-timer {
-    min-width: 50px;
+    min-width: 54px;
     font-size: 32px;
   }
   .versus {

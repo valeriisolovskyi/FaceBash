@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { match, useMatch } from '../../app/match'
 import { nav } from '../../app/nav'
+import { usePortraits } from '../../app/portraits'
 import { useProfile } from '../../app/profile'
 import type { ControllerEvent } from '../../game/fighter/FighterController'
 import { COMBAT_EVENT } from '../../game/playerState'
@@ -9,14 +10,37 @@ import { MouseStickHint } from '../GameHud'
 import { MenuList } from '../kit'
 import { CombatSettingsPanel, ControlModeCards } from '../settingsPanels'
 
-function HealthBar({ side, name, hp, max }: { side: 'p1' | 'p2'; name: string; hp: number; max: number }) {
+/** One fighter's block: portrait, nameplate, health bar and a stat line. */
+function FighterPlate({
+  side,
+  name,
+  hp,
+  max,
+  portrait,
+  sub,
+}: {
+  side: 'p1' | 'p2'
+  name: string
+  hp: number
+  max: number
+  portrait: string | null
+  sub: ReactNode
+}) {
   const pct = Math.max(0, (hp / max) * 100)
   return (
-    <div className={`hb hb-${side} ${pct < 25 ? 'danger' : ''}`}>
-      <span className="hb-name">{name}</span>
-      <div className="hb-track">
-        <div className="hb-ghost" style={{ width: `${pct}%` }} />
-        <div className="hb-fill" style={{ width: `${pct}%` }} />
+    <div className={`hud-side hb hb-${side} ${pct < 25 ? 'danger' : ''}`}>
+      <div className="hud-portrait">{portrait ? <img src={portrait} alt="" /> : <span>{side.toUpperCase()}</span>}</div>
+      <div className="hud-col">
+        <div className="hud-nameplate">
+          <span className="hud-tag">{side.toUpperCase()}</span>
+          <span className="hb-name">{name}</span>
+        </div>
+        <div className="hb-track">
+          <div className="hb-ghost" style={{ width: `${pct}%` }} />
+          <div className="hb-fill" style={{ width: `${pct}%` }} />
+          <i className="hb-ticks" />
+        </div>
+        <div className="hud-sub">{sub}</div>
       </div>
     </div>
   )
@@ -96,6 +120,9 @@ function PauseMenu() {
 export function FightHud() {
   const m = useMatch()
   const p = useProfile()
+  const portraits = usePortraits()
+  // live score (same weights as the results screen's breakdown)
+  const score = m.stats.damage * 10 + m.stats.hits * 25 + m.stats.bestCombo * 100 + m.stats.combos * 150
   const [banner, setBanner] = useState<string | null>('FIGHT!')
   const [hint, setHint] = useState(true)
 
@@ -116,9 +143,37 @@ export function FightHud() {
   return (
     <div className={`fight-hud ${m.phase === 'ko' ? 'ko-hit' : ''}`}>
       <div className="hud-top">
-        <HealthBar side="p1" name={p.playerName} hp={m.hp.player} max={m.maxHp} />
-        <div className={`hud-timer ${m.time < 10 ? 'low' : ''}`}>{Math.ceil(m.time)}</div>
-        <HealthBar side="p2" name={`CPU RIVAL${m.difficulty > 1 ? ` LV${m.difficulty}` : ''}`} hp={m.hp.opponent} max={m.maxHp} />
+        <FighterPlate
+          side="p1"
+          name={p.playerName}
+          hp={m.hp.player}
+          max={m.maxHp}
+          portrait={portraits.player}
+          sub={
+            <>
+              SCORE <b>{score.toLocaleString()}</b>
+            </>
+          }
+        />
+        <div className="hud-center">
+          <span className="hud-logo" aria-label="FaceBash">
+            FACE<b>BASH</b>
+          </span>
+          <div className={`hud-timer ${m.time < 10 ? 'low' : ''}`}>{Math.ceil(m.time)}</div>
+          <span className="hud-round">ROUND {Math.max(1, m.round)}</span>
+        </div>
+        <FighterPlate
+          side="p2"
+          name="CPU RIVAL"
+          hp={m.hp.opponent}
+          max={m.maxHp}
+          portrait={portraits.opponent}
+          sub={
+            <>
+              LV <b>{'★'.repeat(m.difficulty) + '☆'.repeat(3 - m.difficulty)}</b>
+            </>
+          }
+        />
       </div>
       <ComboTag />
 

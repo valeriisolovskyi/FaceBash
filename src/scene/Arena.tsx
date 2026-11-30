@@ -1,10 +1,14 @@
-import { ContactShadows, Grid, OrbitControls } from '@react-three/drei'
+import { ContactShadows, OrbitControls } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { PMREMGenerator, type DirectionalLight, type PerspectiveCamera } from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { findArena } from '../app/catalog'
+import { navStore, type Screen } from '../app/nav'
 import { previewStore } from '../app/preview'
+import { fighterRim } from '../fighters/runtime/materials'
+import { StreetArena } from './env/StreetArena'
+import { envTheme } from './env/themes'
 import { profileStore } from '../app/profile'
 import { useSelect } from '../app/store'
 import { CameraFollow, FollowPlayer, KeyLightFollow } from './CameraRig'
@@ -60,6 +64,7 @@ function ResponsiveCamera() {
 }
 
 const KEY_OFFSET: [number, number, number] = [4, 8, 5]
+const STREET_SCREENS: Screen[] = ['arenaSelect', 'versus', 'fight', 'replay', 'victory']
 
 /**
  * The persistent 3D world. It stays mounted for every screen (menus only
@@ -72,21 +77,31 @@ export function Arena() {
   const savedArena = useSelect(profileStore, (p) => p.arenaId)
   const arenaId = previewArena ?? savedArena
   const t = findArena(arenaId).theme
+  const env = envTheme(arenaId)
+  const screen = useSelect(navStore, (n) => n.screen)
+  // the full street set appears where the arena is the subject
+  const street = STREET_SCREENS.includes(screen)
+  useEffect(() => {
+    fighterRim.color.value.set(street ? env.fighterRim : '#ffb27a')
+    fighterRim.strength.value = street ? 0.28 : 0.2
+  }, [street, env])
   return (
     <>
-      {/* no scene background: the canvas is transparent over the DOM backdrop */}
-      <fog attach="fog" args={[t.fog, 10, 26]} />
+      {/* no scene background: the canvas is transparent over the DOM backdrop
+          (menus); the street set brings its own sky */}
+      <fog key={street ? 'street' : 'stage'} attach="fog" args={street ? [env.fog, env.fogNear, env.fogFar] : [t.fog, 10, 26]} />
       <ResponsiveCamera />
       <StudioEnvironment />
       <DevHandles />
 
-      {/* Lighting: soft fill + key light that casts shadows + arena-coloured accents */}
-      <hemisphereLight args={['#bcd4ff', '#20242e', 0.6]} />
+      {/* Lighting: sky fill + a street floodlight (key, shadows) + cool rim */}
+      <hemisphereLight args={street ? [env.hemiSky, env.hemiGround, env.hemiIntensity] : ['#bcd4ff', '#20242e', 0.6]} />
       <KeyLightFollow light={keyLight} offset={KEY_OFFSET} />
       <directionalLight
         ref={keyLight}
         position={KEY_OFFSET}
-        intensity={2.2}
+        color={street ? env.key : '#ffffff'}
+        intensity={street ? env.keyIntensity : 2.2}
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-bias={-0.0004}
@@ -96,25 +111,15 @@ export function Arena() {
         shadow-camera-top={4}
         shadow-camera-bottom={-4}
       />
-      <pointLight position={[-4, 3, -3]} intensity={25} color={t.accent} />
-      <directionalLight position={[3, 3.5, -4]} intensity={1.6} color={t.rim} />
+      <pointLight position={[-4, 3, -3]} intensity={street ? 12 : 25} color={t.accent} />
+      <directionalLight position={[3, 3.5, -4]} intensity={street ? 2.2 : 1.6} color={street ? env.rim : t.rim} />
 
-      {/* Floor */}
-      <mesh rotation-x={-Math.PI / 2} receiveShadow>
+      {/* menu stage floor (the street set has its own ground) */}
+      <mesh rotation-x={-Math.PI / 2} receiveShadow visible={!street}>
         <circleGeometry args={[8, 64]} />
         <meshStandardMaterial color={t.floor} roughness={0.9} />
       </mesh>
-      <Grid
-        position={[0, 0.002, 0]}
-        args={[16, 16]}
-        cellSize={0.5}
-        cellColor={t.grid}
-        sectionSize={2}
-        sectionColor={t.accent}
-        sectionThickness={0.6}
-        fadeDistance={14}
-        infiniteGrid={false}
-      />
+      <StreetArena theme={env} accent={t.accent} visible={street} />
       <FollowPlayer>
         <ContactShadows position={[0, 0.003, 0]} opacity={0.5} scale={4} blur={2.4} far={3} />
       </FollowPlayer>
