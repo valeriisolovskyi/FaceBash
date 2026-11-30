@@ -13,6 +13,7 @@ import { FightHud } from './screens/FightHud'
 import { FighterSelect } from './screens/FighterSelect'
 import { MainMenu } from './screens/MainMenu'
 import { PrivateFight } from './screens/PrivateFight'
+import { Replay } from './screens/Replay'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { Shop } from './screens/Shop'
 import { Versus } from './screens/Versus'
@@ -31,6 +32,7 @@ const SCREENS: Record<Screen, ComponentType> = {
   settings: SettingsScreen,
   challenges: Challenges,
   privateFight: PrivateFight,
+  replay: Replay,
 }
 
 /** Screens where Esc must not navigate back (they manage their own flow). */

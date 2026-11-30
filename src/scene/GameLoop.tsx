@@ -2,7 +2,8 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { Vector3 } from 'three'
 import { match, matchStore } from '../app/match'
-import { navStore } from '../app/nav'
+import { nav, navStore } from '../app/nav'
+import { recorder, replayStore } from '../app/replay'
 import { useSelect } from '../app/store'
 import { ImpactEffects, type ImpactEffectsHandle } from '../game/fighter/ImpactEffects'
 import type { ControllerEvent } from '../game/fighter/FighterController'
@@ -24,6 +25,7 @@ export function GameLoop() {
   // every new round: fighters back to their marks
   useEffect(() => {
     world.resetRound()
+    recorder.clear()
     playerState.resetVersion++
   }, [round])
 
@@ -63,6 +65,17 @@ export function GameLoop() {
     const m = matchStore.get()
     const game = real * combatSettings.get().gameSpeed * m.slowmo
     match.tick(wall, m.paused ? 0 : game)
+    if (navStore.get().screen === 'fight' && !m.paused) recorder.tick(game)
+    // replay clock (slow motion); ends by returning to the results screen
+    const rp = replayStore.get()
+    if (rp.active) {
+      const t = rp.t + wall * rp.speed
+      if (navStore.get().screen !== 'replay') replayStore.set({ ...rp, active: false, t: 0 })
+      else if (t >= recorder.duration) {
+        replayStore.set({ ...rp, active: false, t: 0 })
+        if (navStore.get().screen === 'replay') nav.back()
+      } else replayStore.set({ ...rp, t })
+    }
     world.cpu.update(m.paused ? 0 : game, world.opponent, world.player, m.difficulty, fightActive())
   })
 

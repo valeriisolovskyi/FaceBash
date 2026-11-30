@@ -41,6 +41,9 @@ export function MainMenu() {
           ]}
         />
       </div>
+      <span className="sticker main-sticker" aria-hidden="true">
+        YOUR FACE. YOUR FIGHT.
+      </span>
       <footer className="main-footer">
         <div className="player-chip">
           <span className="player-chip-name">{p.playerName}</span>

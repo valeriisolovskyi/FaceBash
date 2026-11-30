@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { matchStore } from '../app/match'
 import { navStore } from '../app/nav'
 import { previewStore, usePreview } from '../app/preview'
+import { recorder, replayStore } from '../app/replay'
 import { resolveLooks, useProfile, type FighterSide } from '../app/profile'
 import { faceStore, type FaceFitService } from '../face/faceStore'
 import { detectFace } from '../face/landmarker'
@@ -89,6 +90,18 @@ export function FighterActor({ side, definition = DEFAULT_FIGHTER }: { side: Fig
   const anim = useRef(0)
   useFrame((_, delta) => {
     if (!fighter) return
+    // replay: drive the skeleton from the recording instead of the controller
+    const rp = replayStore.get()
+    if (rp.active) {
+      const f = recorder.frameAt(side, rp.t)
+      if (f) {
+        fighter.root.position.set(f.x, 0, f.z)
+        fighter.root.rotation.y = f.yaw
+        fighter.update(f.anim, f.layer)
+        fighter.root.visible = true
+      }
+      return
+    }
     const s = combatSettings.get()
     const m = matchStore.get()
     const dt = m.paused ? 0 : Math.min(delta, 1 / 20) * s.gameSpeed * m.slowmo
@@ -105,6 +118,9 @@ export function FighterActor({ side, definition = DEFAULT_FIGHTER }: { side: Fig
       playerState.speed = controller.speed
     }
     fighter.update(anim.current, layer)
+    // record the round (incl. the K.O. outro) for the replay
+    if (navStore.get().screen === 'fight' && m.phase !== 'countdown' && m.phase !== 'idle' && dt > 0)
+      recorder.push(side, { x: controller.x, z: controller.z, yaw: controller.yaw, anim: anim.current, layer })
     // opponent only appears where it matters
     if (side === 'opponent') {
       const sc = navStore.get().screen
@@ -112,6 +128,7 @@ export function FighterActor({ side, definition = DEFAULT_FIGHTER }: { side: Fig
         sc === 'versus' ||
         sc === 'fight' ||
         sc === 'victory' ||
+        sc === 'replay' ||
         ((sc === 'customize' || sc === 'shop') && previewStore.get().focus === 'opponent')
     }
   })

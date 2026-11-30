@@ -1,54 +1,38 @@
 import { useEffect, useState } from 'react'
-import { findArena } from '../../app/catalog'
 import { match, useMatch } from '../../app/match'
 import { nav } from '../../app/nav'
-import { usePortraits } from '../../app/portraits'
 import { useProfile } from '../../app/profile'
 import type { ControllerEvent } from '../../game/fighter/FighterController'
 import { COMBAT_EVENT } from '../../game/playerState'
 import { world } from '../../game/world'
-import { ActionFlash, ControlsGuide, MouseStickHint } from '../GameHud'
+import { MouseStickHint } from '../GameHud'
 import { MenuList } from '../kit'
 import { CombatSettingsPanel, ControlModeCards } from '../settingsPanels'
 
-function HealthBar({ side, name, character, hp, max, portrait }: { side: 'p1' | 'p2'; name: string; character: string; hp: number; max: number; portrait: string | null }) {
+function HealthBar({ side, name, hp, max }: { side: 'p1' | 'p2'; name: string; hp: number; max: number }) {
   const pct = Math.max(0, (hp / max) * 100)
   return (
     <div className={`hb hb-${side} ${pct < 25 ? 'danger' : ''}`}>
-      <div className="hb-portrait">{portrait ? <img src={portrait} alt="" /> : <span>{name[0]}</span>}</div>
-      <div className="hb-main">
-        <div className="hb-names">
-          <span className="hb-name">{name}</span>
-          <span className="hb-char">{character}</span>
-        </div>
-        <div className="hb-track">
-          <div className="hb-ghost" style={{ width: `${pct}%` }} />
-          <div className="hb-fill" style={{ width: `${pct}%` }} />
-          <div className="hb-ticks" />
-        </div>
+      <span className="hb-name">{name}</span>
+      <div className="hb-track">
+        <div className="hb-ghost" style={{ width: `${pct}%` }} />
+        <div className="hb-fill" style={{ width: `${pct}%` }} />
       </div>
     </div>
   )
 }
 
-/** Combo counter + combo name + damage, from the player's combat events. */
-function ComboCounter() {
-  const [s, set] = useState<{ hits: number; dmg: number; name: string | null; ok: boolean | null; id: number }>({ hits: 0, dmg: 0, name: null, ok: null, id: 0 })
+/** Small combo tag under the player's bar (appears only on 2+ hit chains). */
+function ComboTag() {
+  const [s, set] = useState<{ hits: number; name: string | null; id: number }>({ hits: 0, name: null, id: 0 })
   useEffect(() => {
     let timer = 0
     const on = (ev: Event) => {
       const e = (ev as CustomEvent<ControllerEvent>).detail
-      const bump = () => {
-        window.clearTimeout(timer)
-        timer = window.setTimeout(() => set((p) => ({ ...p, hits: 0, dmg: 0, name: null, ok: null })), 1500)
-      }
-      if (e.type === 'hit') {
-        set((p) => ({ ...p, hits: e.chainHits, dmg: e.chainDamage, id: p.id + 1 }))
-        bump()
-      } else if (e.type === 'combo') {
-        set((p) => ({ ...p, name: e.combo.name, ok: e.success, id: p.id + 1 }))
-        bump()
-      }
+      if (e.type !== 'hit' && !(e.type === 'combo' && e.success)) return
+      set((p) => ({ hits: e.type === 'hit' ? e.chainHits : p.hits, name: e.type === 'combo' ? e.combo.name : p.name, id: p.id + 1 }))
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => set((p) => ({ ...p, hits: 0, name: null })), 1400)
     }
     window.addEventListener(COMBAT_EVENT, on)
     return () => {
@@ -56,41 +40,11 @@ function ComboCounter() {
       window.clearTimeout(timer)
     }
   }, [])
-  if (s.hits < 2 && !s.name) return null
+  if (s.hits < 2) return null
   return (
-    <div className="combo-counter" key={s.id}>
-      {s.hits >= 2 && (
-        <div className="cc-hits">
-          <b>{s.hits}</b>
-          <span>HIT COMBO</span>
-        </div>
-      )}
-      {s.name && <div className={`cc-name ${s.ok ? 'ok' : 'miss'}`}>{s.name}{s.ok ? '!' : ' — MISSED'}</div>}
-      {s.hits >= 2 && <div className="cc-dmg">{s.dmg} DMG</div>}
+    <div className="combo-tag" key={s.id}>
+      <b>{s.hits}</b> HITS{s.name && <span>{s.name}</span>}
     </div>
-  )
-}
-
-/** Floating damage numbers next to the health bar that took the hit. */
-function DamagePops() {
-  const { lastHit } = useMatch()
-  const [pops, setPops] = useState<{ id: number; side: string; text: string; blocked: boolean }[]>([])
-  useEffect(() => {
-    if (!lastHit) return
-    const pop = { id: lastHit.id, side: lastHit.side, text: `-${lastHit.amount}`, blocked: lastHit.blocked }
-    setPops((p) => [...p.slice(-5), pop])
-    const t = window.setTimeout(() => setPops((p) => p.filter((x) => x.id !== pop.id)), 900)
-    return () => window.clearTimeout(t)
-  }, [lastHit])
-  return (
-    <>
-      {pops.map((p) => (
-        <div key={p.id} className={`dmg-pop dmg-${p.side} ${p.blocked ? 'blocked' : ''}`}>
-          {p.blocked ? 'BLOCK ' : ''}
-          {p.text}
-        </div>
-      ))}
-    </>
   )
 }
 
@@ -116,7 +70,7 @@ function PauseMenu() {
               },
               {
                 id: 'quit',
-                label: 'QUIT TO MAIN MENU',
+                label: 'QUIT TO MENU',
                 onSelect: () => {
                   match.stop()
                   world.resetRound()
@@ -138,17 +92,20 @@ function PauseMenu() {
   )
 }
 
-/** In-fight HUD: health bars, portraits, timer, combos, damage, K.O. */
+/** Minimal combat HUD: names, health bars, timer (+ round banners). */
 export function FightHud() {
   const m = useMatch()
   const p = useProfile()
-  const portraits = usePortraits()
-  const arena = findArena(p.arenaId)
   const [banner, setBanner] = useState<string | null>('FIGHT!')
+  const [hint, setHint] = useState(true)
 
   useEffect(() => {
     const t = window.setTimeout(() => setBanner(null), 1100)
-    return () => window.clearTimeout(t)
+    const h = window.setTimeout(() => setHint(false), 4000)
+    return () => {
+      window.clearTimeout(t)
+      window.clearTimeout(h)
+    }
   }, [])
   useEffect(() => {
     if (m.phase === 'ko') setBanner('K.O.')
@@ -157,37 +114,28 @@ export function FightHud() {
   }, [m.phase])
 
   return (
-    <div className={`fight-hud ${m.phase === 'ko' ? 'ko-flash' : ''}`}>
+    <div className={`fight-hud ${m.phase === 'ko' ? 'ko-hit' : ''}`}>
       <div className="hud-top">
-        <HealthBar side="p1" name={p.playerName} character="BRAWLER" hp={m.hp.player} max={m.maxHp} portrait={portraits.player} />
-        <div className="hud-timer">
-          <span className={m.time < 10 ? 'low' : ''}>{Math.ceil(m.time)}</span>
-          <small>{arena.name}</small>
-        </div>
-        <HealthBar side="p2" name={`CPU LV${m.difficulty}`} character="BRAWLER · RIVAL" hp={m.hp.opponent} max={m.maxHp} portrait={portraits.opponent} />
+        <HealthBar side="p1" name={p.playerName} hp={m.hp.player} max={m.maxHp} />
+        <div className={`hud-timer ${m.time < 10 ? 'low' : ''}`}>{Math.ceil(m.time)}</div>
+        <HealthBar side="p2" name={`CPU RIVAL${m.difficulty > 1 ? ` LV${m.difficulty}` : ''}`} hp={m.hp.opponent} max={m.maxHp} />
       </div>
-
-      <ComboCounter />
-      <DamagePops />
-      <ActionFlash />
+      <ComboTag />
 
       {banner && (
         <div key={banner} className={`fight-banner ${banner === 'K.O.' ? 'ko' : ''}`}>
-          {banner}
+          {banner === 'K.O.' && <span className="ko-lines" aria-hidden="true" />}
+          <span className="fight-banner-text">{banner}</span>
         </div>
       )}
 
       {m.phase === 'fight' && (
         <button className="pause-btn" onClick={() => match.pause(true)} aria-label="Pause">
-          II <kbd>Esc</kbd>
+          ❚❚
         </button>
       )}
-      {m.phase === 'fight' && !m.paused && (
-        <>
-          <ControlsGuide />
-          <MouseStickHint />
-        </>
-      )}
+      {m.phase === 'fight' && hint && <div className="pause-hint">ESC · PAUSE</div>}
+      {m.phase === 'fight' && !m.paused && <MouseStickHint />}
       {m.paused && <PauseMenu />}
     </div>
   )

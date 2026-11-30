@@ -74,8 +74,8 @@ export function Arena() {
   const t = findArena(arenaId).theme
   return (
     <>
-      <color attach="background" args={[t.background]} />
-      <fog attach="fog" args={[t.fog, 12, 30]} />
+      {/* no scene background: the canvas is transparent over the DOM backdrop */}
+      <fog attach="fog" args={[t.fog, 10, 26]} />
       <ResponsiveCamera />
       <StudioEnvironment />
       <DevHandles />

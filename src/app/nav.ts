@@ -14,6 +14,7 @@ export type Screen =
   | 'settings'
   | 'challenges'
   | 'privateFight'
+  | 'replay'
 
 interface NavState {
   screen: Screen

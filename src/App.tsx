@@ -1,5 +1,6 @@
 import { Canvas } from '@react-three/fiber'
 import { Arena } from './scene/Arena'
+import { Backdrop } from './ui/Backdrop'
 import { Shell } from './ui/Shell'
 import './ui/arcade.css'
 
@@ -10,7 +11,10 @@ import './ui/arcade.css'
 function App() {
   return (
     <>
+      {/* painted behind the transparent canvas: the fighter stands in front of it */}
+      <Backdrop />
       <Canvas
+        gl={{ alpha: true }}
         // right-drag pans the camera in fights: never show the browser context menu
         onContextMenu={(e) => e.preventDefault()}
         // PCF shadows (three r187 removed PCFSoftShadowMap, R3F's default)

@@ -6,6 +6,7 @@ import { useSelect } from '../app/store'
 import { navStore, useNav, type Screen } from '../app/nav'
 import { portraitStore } from '../app/portraits'
 import { previewStore } from '../app/preview'
+import { recorder, replayStore } from '../app/replay'
 import { world } from '../game/world'
 import { actors } from './FighterActor'
 
@@ -49,6 +50,19 @@ const PRESETS: Partial<Record<Screen, Preset>> = {
   shop: { target: focusFighter, radius: 2.8, height: 0.25, azimuth: () => (previewStore.get().focus === 'opponent' ? world.opponent.yaw : world.player.yaw), shift: -0.55, user: true },
   arenaSelect: { target: () => v(0, 0.9, 0), radius: 6.2, height: 2.4, azimuth: () => 0.3, spin: 0.15 },
   versus: { target: fightCentre, radius: 3.6, height: 0.25, azimuth: () => world.player.yaw - Math.PI / 2, shift: 0 },
+  // replay: low cinematic orbit around the recorded fight
+  replay: {
+    target: () => {
+      const t = replayStore.get().t
+      const a = recorder.frameAt('self', t),
+        b = recorder.frameAt('opponent', t)
+      return a && b ? v((a.x + b.x) / 2, 1.0, (a.z + b.z) / 2) : fightCentre()
+    },
+    radius: 2.6,
+    height: -0.25,
+    azimuth: () => world.player.yaw - Math.PI / 2 - 0.6,
+    spin: 0.22,
+  },
   victory: { target: () => fightCentre(), radius: 3.4, height: 0.45, azimuth: () => world.player.yaw - Math.PI / 2 + 0.5, spin: 0.06, shift: 0.55 },
 }
 
