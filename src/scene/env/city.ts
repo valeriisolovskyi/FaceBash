@@ -56,11 +56,11 @@ export const PLAZA = 16.5
 const m4 = new Matrix4()
 const q = new Quaternion()
 const e = new Euler()
-const at = (x: number, y: number, z: number, ry = 0, rx = 0, rz = 0, s = 1) =>
+export const at = (x: number, y: number, z: number, ry = 0, rx = 0, rz = 0, s = 1) =>
   m4.compose(new Vector3(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), new Vector3(s, s, s)).clone()
 
 /** Box whose UVs are in world units / tile size (so tiling textures line up). */
-function worldBox(w: number, h: number, d: number, tw: number, th: number) {
+export function worldBox(w: number, h: number, d: number, tw: number, th: number) {
   const g = new BoxGeometry(w, h, d)
   const uv = g.attributes.uv
   // face order: +x, -x, +y, -y, +z, -z (4 verts each)
@@ -81,27 +81,31 @@ function worldBox(w: number, h: number, d: number, tw: number, th: number) {
 }
 
 /** Map every face of a box (or a plane) to a rectangle of an atlas. */
-function atlasUv(g: BufferGeometry, u0: number, v0: number, u1: number, v1: number) {
+export function atlasUv(g: BufferGeometry, u0: number, v0: number, u1: number, v1: number) {
   const uv = g.attributes.uv
   for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + (u1 - u0) * uv.getX(i), v0 + (v1 - v0) * uv.getY(i))
   return g
 }
-const cell = (i: number, cols: number, rows: number) => {
+export const cell = (i: number, cols: number, rows: number) => {
   const c = i % cols,
     r = Math.floor(i / cols)
   return [c / cols, 1 - (r + 1) / rows, (c + 1) / cols, 1 - r / rows] as const
 }
 
-class Collector {
-  parts = new Map<MatKey, BufferGeometry[]>()
-  add(key: MatKey, g: BufferGeometry, m: Matrix4) {
+/** Collects transformed geometries per material and merges them. */
+export class Collector<K extends string = MatKey> {
+  parts = new Map<K, BufferGeometry[]>()
+  add(key: K, geo: BufferGeometry, m: Matrix4) {
+    // indexed (box, cylinder…) and non-indexed (extrude) parts must not mix
+    const g = geo.index ? geo.toNonIndexed() : geo
+    if (g !== geo) geo.dispose()
     g.applyMatrix4(m)
     const list = this.parts.get(key) ?? []
     list.push(g)
     this.parts.set(key, list)
   }
   build() {
-    const out = new Map<MatKey, BufferGeometry>()
+    const out = new Map<K, BufferGeometry>()
     for (const [k, list] of this.parts) {
       const merged = mergeGeometries(list)
       if (merged) {
@@ -243,7 +247,7 @@ function hydrant(c: Collector, x: number, z: number) {
 }
 
 /** Sagging cable between two points; returns positions along it. */
-function catenary(a: Vector3, b: Vector3, sag: number, n: number) {
+export function catenary(a: Vector3, b: Vector3, sag: number, n: number) {
   const pts: Vector3[] = []
   for (let i = 0; i <= n; i++) {
     const t = i / n

@@ -28,6 +28,7 @@ function entriesFor(cat: ShopCategory): Entry[] {
       rarity: 'epic',
       swatch: `linear-gradient(135deg, ${a.theme.accent}, ${a.theme.rim})`,
       desc: a.desc,
+      comingSoon: a.comingSoon,
     }))
   if (cat === 'packs' || cat === 'effects')
     return SHOP_EXTRAS.filter((x) => x.shop === cat).map((x) => ({ ...x, kind: 'extra' as const }))
@@ -63,7 +64,7 @@ export function Shop() {
       preview.clear()
       preview.focus(target)
       preview.item(target, e.category, e.id)
-    } else if (e.kind === 'arena') preview.arena(e.id)
+    } else if (e.kind === 'arena' && !e.comingSoon) preview.arena(e.id)
     else if (e.kind === 'extra' && !e.comingSoon) {
       setFx(e.id)
       window.setTimeout(() => setFx(null), 1400)

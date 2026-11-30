@@ -7,6 +7,7 @@ import { findArena } from '../app/catalog'
 import { navStore, type Screen } from '../app/nav'
 import { previewStore } from '../app/preview'
 import { fighterRim } from '../fighters/runtime/materials'
+import { CourtyardArena } from './env/CourtyardArena'
 import { StreetArena } from './env/StreetArena'
 import { envTheme } from './env/themes'
 import { profileStore } from '../app/profile'
@@ -81,6 +82,7 @@ export function Arena() {
   const screen = useSelect(navStore, (n) => n.screen)
   // the full street set appears where the arena is the subject
   const street = STREET_SCREENS.includes(screen)
+  const keyOffset = street && env.keyOffset ? env.keyOffset : KEY_OFFSET
   useEffect(() => {
     fighterRim.color.value.set(street ? env.fighterRim : '#ffb27a')
     fighterRim.strength.value = street ? 0.28 : 0.2
@@ -96,10 +98,10 @@ export function Arena() {
 
       {/* Lighting: sky fill + a street floodlight (key, shadows) + cool rim */}
       <hemisphereLight args={street ? [env.hemiSky, env.hemiGround, env.hemiIntensity] : ['#bcd4ff', '#20242e', 0.6]} />
-      <KeyLightFollow light={keyLight} offset={KEY_OFFSET} />
+      <KeyLightFollow light={keyLight} offset={keyOffset} />
       <directionalLight
         ref={keyLight}
-        position={KEY_OFFSET}
+        position={keyOffset}
         color={street ? env.key : '#ffffff'}
         intensity={street ? env.keyIntensity : 2.2}
         castShadow
@@ -119,7 +121,12 @@ export function Arena() {
         <circleGeometry args={[8, 64]} />
         <meshStandardMaterial color={t.floor} roughness={0.9} />
       </mesh>
-      <StreetArena theme={env} accent={t.accent} visible={street} />
+      {/* each arena brings its own set; the courtyard is the first fully built one */}
+      {arenaId === 'courtyard' ? (
+        <CourtyardArena theme={env} visible={street} sun={env.keyOffset ?? KEY_OFFSET} />
+      ) : (
+        <StreetArena theme={env} accent={t.accent} visible={street} />
+      )}
       <FollowPlayer>
         <ContactShadows position={[0, 0.003, 0]} opacity={0.5} scale={4} blur={2.4} far={3} />
       </FollowPlayer>

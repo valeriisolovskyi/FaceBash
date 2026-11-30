@@ -1,5 +1,5 @@
 /** Local player profile (mock economy, loadouts, progress). Persisted. */
-import { ARENAS, ITEMS, SHOP_EXTRAS, type ItemCategory, type LookChange, type LookSlot } from './catalog'
+import { arenaPlayable, ARENAS, DEFAULT_ARENA, ITEMS, SHOP_EXTRAS, type ItemCategory, type LookChange, type LookSlot } from './catalog'
 import { createStore, persist, useStore } from './store'
 
 export type Loadout = Partial<Record<ItemCategory, string>>
@@ -43,14 +43,21 @@ const DEFAULTS: Profile = {
   owned: [],
   loadout: DEFAULT_LOADOUT,
   fighterId: 'brawler',
-  arenaId: 'pit',
+  arenaId: DEFAULT_ARENA,
   unlockedArenas: ARENAS.filter((a) => !a.locked).map((a) => a.id),
   stats: { fights: 0, wins: 0, bestCombo: 0, totalDamage: 0 },
   challengesDone: [],
 }
 
 const KEY = 'facebash.profile'
-export const profileStore = createStore<Profile>(persist.load(KEY, DEFAULTS))
+/** Older saves: grant the courtyard and move off arenas that are not built yet. */
+function migrate(p: Profile): Profile {
+  const unlockedArenas = p.unlockedArenas.includes(DEFAULT_ARENA) ? p.unlockedArenas : [DEFAULT_ARENA, ...p.unlockedArenas]
+  const arenaId = arenaPlayable(p.arenaId, unlockedArenas) ? p.arenaId : DEFAULT_ARENA
+  return { ...p, unlockedArenas, arenaId }
+}
+
+export const profileStore = createStore<Profile>(migrate(persist.load(KEY, DEFAULTS)))
 profileStore.subscribe(() => persist.save(KEY, profileStore.get()))
 
 const isDefault = (id: string) => ITEMS.find((i) => i.id === id)?.default ?? false
@@ -66,7 +73,7 @@ export const profile = {
   },
   buyArena(id: string, price: number): boolean {
     const p = profileStore.get()
-    if (p.coins < price || p.unlockedArenas.includes(id)) return false
+    if (p.coins < price || p.unlockedArenas.includes(id) || ARENAS.find((a) => a.id === id)?.comingSoon) return false
     profileStore.set({ ...p, coins: p.coins - price, unlockedArenas: [...p.unlockedArenas, id] })
     return true
   },

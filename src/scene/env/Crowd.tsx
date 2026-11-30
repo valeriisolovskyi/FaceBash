@@ -67,21 +67,33 @@ const TOPS = ['#1b1b1f', '#2a3a5a', '#7a1414', '#a8a498', '#3c4a2a', '#c8501c', 
 const PANTS = ['#1e2430', '#2c3a52', '#1a1a1a', '#4a4036', '#3a3a3a']
 const DARK = ['#120c08', '#2a1a10', '#0a0a0a', '#5a3a1a', '#b3121a', '#1e3a7a']
 
-/** Spectators in rows around the barricade; they bounce harder on big hits. */
-export function Crowd() {
+export interface CrowdArc {
+  R: number
+  step: number
+  /** Angle range (rad, x = cos, z = sin); full circle by default. */
+  from?: number
+  to?: number
+  /** Chance to leave a gap. */
+  skip: number
+}
+
+const RING_ROWS: CrowdArc[] = [
+  { R: 10.0, step: 0.62, skip: 0.3 },
+  { R: 10.85, step: 0.66, skip: 0.3 },
+  { R: 11.75, step: 0.7, skip: 0.3 },
+  { R: 12.6, step: 0.8, skip: 0.55 },
+]
+
+/** Spectators in rows (full rings or arcs); they bounce harder on big hits. */
+export function Crowd({ arcs = RING_ROWS }: { arcs?: CrowdArc[] }) {
   const people = useMemo(() => {
     const r = rng(77)
     const list: Person[] = []
-    for (const [R, step] of [
-      [10.0, 0.62],
-      [10.85, 0.66],
-      [11.75, 0.7],
-      [12.6, 0.8],
-    ] as const) {
-      const n = Math.floor((Math.PI * 2 * R) / step)
+    for (const { R, step, from = 0, to = Math.PI * 2, skip } of arcs) {
+      const n = Math.floor(((to - from) * R) / step)
       for (let i = 0; i < n; i++) {
-        if (r() < (R > 12 ? 0.55 : 0.3)) continue
-        const a = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.04
+        if (r() < skip) continue
+        const a = from + (i / n) * (to - from) + (r() - 0.5) * 0.04
         const rr = R + (r() - 0.5) * 0.25
         const x = Math.cos(a) * rr,
           z = Math.sin(a) * rr
@@ -98,7 +110,7 @@ export function Crowd() {
       }
     }
     return list
-  }, [])
+  }, [arcs])
 
   const groups = useMemo(() => {
     const r = rng(9)

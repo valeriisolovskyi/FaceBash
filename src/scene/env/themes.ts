@@ -22,9 +22,32 @@ export interface EnvTheme {
   fog: string
   fogNear: number
   fogFar: number
+  /** Key light offset from the player (sun / floodlight direction). */
+  keyOffset?: [number, number, number]
 }
 
 export const ENV_THEMES: Record<string, EnvTheme> = {
+  courtyard: {
+    // autumn golden hour: low warm sun, cool sky, first windows lit
+    skyTop: '#3d5f8f',
+    skyHorizon: '#e8a070',
+    skyGlow: '#ffb060',
+    skyline: '#4a4a58',
+    windowGlow: ['#ffcf8a', '#ffe2b0', '#fff1c8', '#ffb870'],
+    key: '#ffbe82',
+    keyIntensity: 3.1,
+    rim: '#9ec2ff',
+    hemiSky: '#a9bedb',
+    hemiGround: '#5a4630',
+    hemiIntensity: 0.85,
+    lamp: '#ffc27a',
+    wet: 0.35,
+    fighterRim: '#ffcf9e',
+    fog: '#c09a82',
+    fogNear: 30,
+    fogFar: 110,
+    keyOffset: [-7, 5, 5],
+  },
   pit: {
     skyTop: '#07080e',
     skyHorizon: '#2a1c22',

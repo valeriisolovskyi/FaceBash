@@ -11,9 +11,9 @@ export function ArenaSelect() {
   const a = ARENAS.find((x) => x.id === id) ?? ARENAS[0]
   const unlocked = p.unlockedArenas.includes(a.id)
 
-  // the live 3D scene previews the highlighted arena
+  // the live 3D scene previews the highlighted arena (only arenas that exist)
   useEffect(() => {
-    preview.arena(id)
+    preview.arena(ARENAS.find((x) => x.id === id)?.comingSoon ? null : id)
   }, [id])
   useEffect(() => () => preview.arena(null), [])
 
@@ -27,7 +27,9 @@ export function ArenaSelect() {
               <button key={x.id} className={`arena-item ${x.id === id ? 'on' : ''} ${open ? '' : 'locked'}`} onClick={() => setId(x.id)} onFocus={() => setId(x.id)}>
                 <span className="arena-swatch" style={{ background: `linear-gradient(135deg, ${x.theme.accent}, ${x.theme.rim})` }} />
                 <span className="arena-item-name">{x.name}</span>
-                <span className="arena-item-loc">{open ? x.location : `LOCKED · ${x.price?.toLocaleString()} coins`}</span>
+                <span className="arena-item-loc">
+                  {x.comingSoon ? 'COMING SOON' : open ? x.location : `LOCKED · ${x.price?.toLocaleString()} coins`}
+                </span>
               </button>
             )
           })}
@@ -36,7 +38,11 @@ export function ArenaSelect() {
           <span className="arena-kicker">{a.location}</span>
           <h1>{a.name}</h1>
           <p>{a.desc}</p>
-          {unlocked ? (
+          {a.comingSoon ? (
+            <ArcadeButton size="lg" disabled>
+              COMING SOON
+            </ArcadeButton>
+          ) : unlocked ? (
             <ArcadeButton
               variant="primary"
               size="lg"

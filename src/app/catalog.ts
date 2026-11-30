@@ -37,17 +37,31 @@ export interface ArenaEntry {
   location: string
   desc: string
   locked: boolean
+  /** Slot shown in menus but not built yet: cannot be selected or bought. */
+  comingSoon?: boolean
   price?: number
   theme: { floor: string; grid: string; accent: string; rim: string; fog: string; background: string }
 }
 
+/** The first fully built arena; also the default for new and migrated profiles. */
+export const DEFAULT_ARENA = 'courtyard'
+
 export const ARENAS: ArenaEntry[] = [
+  {
+    id: 'courtyard',
+    name: 'EASTERN EUROPEAN COURTYARD',
+    location: 'Panel block yard, autumn dusk',
+    desc: 'A familiar neighborhood courtyard where every local dispute can turn into an arcade fight.',
+    locked: false,
+    theme: { floor: '#3a3632', grid: '#5a544c', accent: '#ffb347', rim: '#9fc4ff', fog: '#b9a08a', background: '#2a2420' },
+  },
   {
     id: 'pit',
     name: 'THE PIT',
     location: 'Underground garage, Sector 7',
     desc: 'Concrete, sodium light and nowhere to run. Where every FaceBash legend starts.',
-    locked: false,
+    locked: true,
+    comingSoon: true,
     theme: { floor: '#1b1f29', grid: '#3d4660', accent: '#ff5a36', rim: '#7fb2ff', fog: '#0d0f14', background: '#0d0f14' },
   },
   {
@@ -55,7 +69,8 @@ export const ARENAS: ArenaEntry[] = [
     name: 'NEON ROOFTOP',
     location: 'Kowloon Heights, 43rd floor',
     desc: 'Rain-slick asphalt under a forest of neon signs. One wrong step and it is a long way down.',
-    locked: false,
+    locked: true,
+    comingSoon: true,
     theme: { floor: '#161226', grid: '#5b3a8f', accent: '#ff2bd6', rim: '#2be4ff', fog: '#0b0814', background: '#0b0814' },
   },
   {
@@ -64,6 +79,7 @@ export const ARENAS: ArenaEntry[] = [
     location: 'Steelworks Line 3',
     desc: 'Molten light pours from the furnaces. Heat haze, sparks and steel.',
     locked: true,
+    comingSoon: true,
     price: 1200,
     theme: { floor: '#231a14', grid: '#6b3b1f', accent: '#ff8a1c', rim: '#ffd27a', fog: '#120c08', background: '#120c08' },
   },
@@ -73,6 +89,7 @@ export const ARENAS: ArenaEntry[] = [
     location: 'Kiri Pass, 2,400 m',
     desc: 'Cold dawn light on weathered stone. Quiet, until the first punch lands.',
     locked: true,
+    comingSoon: true,
     price: 1500,
     theme: { floor: '#1d2226', grid: '#4f6470', accent: '#9fd3ff', rim: '#ffe2b0', fog: '#0e1114', background: '#0e1114' },
   },
@@ -208,3 +225,8 @@ export const CHALLENGES: ChallengeEntry[] = [
 
 export const findItem = (id: string) => ITEMS.find((i) => i.id === id)
 export const findArena = (id: string) => ARENAS.find((a) => a.id === id) ?? ARENAS[0]
+/** Built and selectable (given the player's unlocks). */
+export const arenaPlayable = (id: string, unlocked: string[]) => {
+  const a = ARENAS.find((x) => x.id === id)
+  return !!a && !a.comingSoon && unlocked.includes(id)
+}

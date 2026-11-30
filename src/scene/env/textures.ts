@@ -15,14 +15,14 @@ export function rng(seed: number) {
   }
 }
 
-const canvas = (w: number, h: number) => {
+export const canvas = (w: number, h: number) => {
   const c = document.createElement('canvas')
   c.width = w
   c.height = h
   return [c, c.getContext('2d')!] as const
 }
 
-function toTex(c: HTMLCanvasElement, opts: { srgb?: boolean; repeat?: boolean } = {}): CanvasTexture {
+export function toTex(c: HTMLCanvasElement, opts: { srgb?: boolean; repeat?: boolean } = {}): CanvasTexture {
   const t = new CanvasTexture(c)
   t.colorSpace = opts.srgb === false ? LinearSRGBColorSpace : SRGBColorSpace
   if (opts.repeat !== false) t.wrapS = t.wrapT = RepeatWrapping
@@ -31,13 +31,13 @@ function toTex(c: HTMLCanvasElement, opts: { srgb?: boolean; repeat?: boolean } 
 }
 
 const cache = new Map<string, unknown>()
-function cached<T>(key: string, make: () => T): T {
+export function cached<T>(key: string, make: () => T): T {
   if (!cache.has(key)) cache.set(key, make())
   return cache.get(key) as T
 }
 
 /** Per-pixel grain on top of whatever is drawn. */
-function grain(g: CanvasRenderingContext2D, w: number, h: number, amount: number, r: () => number) {
+export function grain(g: CanvasRenderingContext2D, w: number, h: number, amount: number, r: () => number) {
   const img = g.getImageData(0, 0, w, h)
   const d = img.data
   for (let i = 0; i < d.length; i += 4) {
@@ -49,7 +49,7 @@ function grain(g: CanvasRenderingContext2D, w: number, h: number, amount: number
   g.putImageData(img, 0, 0)
 }
 
-function blob(g: CanvasRenderingContext2D, x: number, y: number, rad: number, color: string) {
+export function blob(g: CanvasRenderingContext2D, x: number, y: number, rad: number, color: string) {
   const gr = g.createRadialGradient(x, y, 0, x, y, rad)
   gr.addColorStop(0, color)
   gr.addColorStop(1, 'rgba(0,0,0,0)')
@@ -59,7 +59,7 @@ function blob(g: CanvasRenderingContext2D, x: number, y: number, rad: number, co
   g.fill()
 }
 
-function crack(g: CanvasRenderingContext2D, x: number, y: number, len: number, r: () => number) {
+export function crack(g: CanvasRenderingContext2D, x: number, y: number, len: number, r: () => number) {
   g.beginPath()
   g.moveTo(x, y)
   let a = r() * Math.PI * 2
@@ -525,8 +525,14 @@ export const signAtlas = () =>
   })
 
 /** A spray tag (used on shutters and walls). */
-function tag(g: CanvasRenderingContext2D, x: number, y: number, w: number, r: () => number) {
-  const words = ['BASH', 'FB CREW', 'K.O.', 'SECTOR 7', 'FACE IT', 'NO MERCY', 'RUN IT']
+export function tag(
+  g: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  r: () => number,
+  words = ['BASH', 'FB CREW', 'K.O.', 'SECTOR 7', 'FACE IT', 'NO MERCY', 'RUN IT'],
+) {
   const word = words[Math.floor(r() * words.length)]
   const cols = [
     ['#d4ff00', '#2a6b00'],
