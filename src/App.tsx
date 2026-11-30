@@ -1,24 +1,17 @@
 import { Canvas } from '@react-three/fiber'
-import { useEffect, useState } from 'react'
-import { FaceScanner } from './face/scanner/FaceScanner'
 import { Arena } from './scene/Arena'
-import { ActionFlash, ControlsGuide, MouseStickHint } from './ui/GameHud'
-import { ComboHud } from './ui/ComboHud'
-import { SettingsMenu } from './ui/SettingsMenu'
-import { STATUS_EVENT } from './scene/Fighter'
+import { Shell } from './ui/Shell'
+import './ui/arcade.css'
 
+/**
+ * The 3D canvas stays mounted for the whole session (menus only redirect the
+ * camera and scene); the arcade UI shell renders every screen above it.
+ */
 function App() {
-  const [status, setStatus] = useState('')
-  useEffect(() => {
-    const on = (e: Event) => setStatus((e as CustomEvent<string>).detail)
-    window.addEventListener(STATUS_EVENT, on)
-    return () => window.removeEventListener(STATUS_EVENT, on)
-  }, [])
-
   return (
     <>
       <Canvas
-        // right-drag pans the camera: never show the browser context menu on the game
+        // right-drag pans the camera in fights: never show the browser context menu
         onContextMenu={(e) => e.preventDefault()}
         // PCF shadows (three r187 removed PCFSoftShadowMap, R3F's default)
         shadows="percentage"
@@ -28,16 +21,7 @@ function App() {
       >
         <Arena />
       </Canvas>
-      <div className="hud">
-        <h1>FACEBASH</h1>
-      </div>
-      {status && <div className="status">{status}</div>}
-      <MouseStickHint />
-      <ActionFlash />
-      <ComboHud />
-      <ControlsGuide />
-      <SettingsMenu />
-      <FaceScanner />
+      <Shell />
     </>
   )
 }

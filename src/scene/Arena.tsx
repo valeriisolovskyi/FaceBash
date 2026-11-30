@@ -3,11 +3,15 @@ import { useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { PMREMGenerator, type DirectionalLight, type PerspectiveCamera } from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { SPAWN } from '../game/combat/target'
-import { TrainingDummy } from '../game/combat/TrainingDummy'
+import { findArena } from '../app/catalog'
+import { previewStore } from '../app/preview'
+import { profileStore } from '../app/profile'
+import { useSelect } from '../app/store'
 import { CameraFollow, FollowPlayer, KeyLightFollow } from './CameraRig'
 import { ControlBinder } from './ControlBinder'
-import { Fighter } from './Fighter'
+import { FighterActor } from './FighterActor'
+import { GameLoop } from './GameLoop'
+import { SceneDirector } from './SceneDirector'
 
 /** Dev-only: exposes camera + controls on window.__facebash for debugging. */
 function DevHandles() {
@@ -57,17 +61,26 @@ function ResponsiveCamera() {
 
 const KEY_OFFSET: [number, number, number] = [4, 8, 5]
 
+/**
+ * The persistent 3D world. It stays mounted for every screen (menus only
+ * change the camera, arena theme, costumes and which fighters are shown).
+ */
 export function Arena() {
   const keyLight = useRef<DirectionalLight>(null)
+  // previewed arena (arena select / shop) wins over the saved choice
+  const previewArena = useSelect(previewStore, (p) => p.arenaId)
+  const savedArena = useSelect(profileStore, (p) => p.arenaId)
+  const arenaId = previewArena ?? savedArena
+  const t = findArena(arenaId).theme
   return (
     <>
-      <color attach="background" args={['#0d0f14']} />
-      <fog attach="fog" args={['#0d0f14', 12, 30]} />
+      <color attach="background" args={[t.background]} />
+      <fog attach="fog" args={[t.fog, 12, 30]} />
       <ResponsiveCamera />
       <StudioEnvironment />
       <DevHandles />
 
-      {/* Lighting: soft fill + key light that casts shadows + colored rims */}
+      {/* Lighting: soft fill + key light that casts shadows + arena-coloured accents */}
       <hemisphereLight args={['#bcd4ff', '#20242e', 0.6]} />
       <KeyLightFollow light={keyLight} offset={KEY_OFFSET} />
       <directionalLight
@@ -83,22 +96,22 @@ export function Arena() {
         shadow-camera-top={4}
         shadow-camera-bottom={-4}
       />
-      <pointLight position={[-4, 3, -3]} intensity={25} color="#ff5a36" />
-      {/* cool arcade rim light from behind to separate the fighter from the dark */}
-      <directionalLight position={[3, 3.5, -4]} intensity={1.6} color="#7fb2ff" />
+      <pointLight position={[-4, 3, -3]} intensity={25} color={t.accent} />
+      <directionalLight position={[3, 3.5, -4]} intensity={1.6} color={t.rim} />
 
       {/* Floor */}
       <mesh rotation-x={-Math.PI / 2} receiveShadow>
         <circleGeometry args={[8, 64]} />
-        <meshStandardMaterial color="#1b1f29" roughness={0.9} />
+        <meshStandardMaterial color={t.floor} roughness={0.9} />
       </mesh>
       <Grid
         position={[0, 0.002, 0]}
         args={[16, 16]}
         cellSize={0.5}
-        cellColor="#2a3040"
+        cellColor={t.grid}
         sectionSize={2}
-        sectionColor="#3d4660"
+        sectionColor={t.accent}
+        sectionThickness={0.6}
         fadeDistance={14}
         infiniteGrid={false}
       />
@@ -106,20 +119,21 @@ export function Arena() {
         <ContactShadows position={[0, 0.003, 0]} opacity={0.5} scale={4} blur={2.4} far={3} />
       </FollowPlayer>
 
-      <TrainingDummy />
-      <Fighter position={[SPAWN.player.x, 0, SPAWN.player.z]} />
+      <GameLoop />
+      <FighterActor side="self" />
+      <FighterActor side="opponent" />
 
-      {/* left drag: orbit · wheel: zoom · right drag: pan (bounded, follows the fighter) */}
       <OrbitControls
         makeDefault
         enablePan
         screenSpacePanning
-        minDistance={1.2}
+        minDistance={0.9}
         maxDistance={9}
         minPolarAngle={0.2}
         maxPolarAngle={Math.PI / 2 - 0.08}
         enableDamping
       />
+      <SceneDirector />
       <CameraFollow />
       <ControlBinder />
     </>

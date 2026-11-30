@@ -83,6 +83,12 @@ export class CombatSystem {
     if (!r.extended) this.resetChainCounters()
   }
 
+  /** Cancel the current attack and pending inputs (e.g. when hit). */
+  interrupt() {
+    this.run = null
+    this.queue = []
+  }
+
   reset() {
     this.run = null
     this.queue = []

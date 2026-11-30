@@ -99,6 +99,9 @@ uniform float detailScale;
 uniform float detailColor;
 uniform float detailRough;
 uniform float detailBump;
+uniform vec3 tintColor;
+uniform float tintAmount;
+uniform float tintBaseLum;
 varying vec3 vDetailPos;
 varying vec3 vDetailNormal;
 float fbSampleDetail() {
@@ -120,14 +123,36 @@ vec3 fbPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir) {
 
 type ShaderHook = (shader: WebGLProgramParametersWithUniforms) => void
 
+export interface TintUniforms {
+  tintColor: { value: Color }
+  tintAmount: { value: number }
+  /** Luminance of the costume's original colour (relative brightness reference). */
+  tintBaseLum: { value: number }
+}
+
+const TINT_APPLY = /* glsl */ `
+if (tintAmount > 0.5) {
+  float fbLum = dot(vColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  diffuseColor.rgb = tintColor * clamp(fbLum / tintBaseLum, 0.0, 2.2) * (1.0 + (fbDetail - 0.5) * detailColor);
+}
+`
+
 function withDetail<T extends MeshStandardMaterial>(
   mat: T,
   opts: DetailOptions,
   extra?: { key: string; hook: ShaderHook },
 ): T {
   if (extra) mat.customProgramCacheKey = () => extra.key
+  // per-material recolour (costumes): keeps the painted light/dark structure
+  const tint: TintUniforms = {
+    tintColor: { value: new Color(1, 1, 1) },
+    tintAmount: { value: 0 },
+    tintBaseLum: { value: 0.2 },
+  }
+  mat.userData.tint = tint
   mat.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     extra?.hook(shader)
+    Object.assign(shader.uniforms, tint)
     shader.uniforms.detailMap = { value: detailTexture(opts.pattern) }
     shader.uniforms.detailScale = { value: opts.scale }
     shader.uniforms.detailColor = { value: opts.color }
@@ -145,6 +170,7 @@ function withDetail<T extends MeshStandardMaterial>(
         '#include <map_fragment>',
         '#include <map_fragment>\nfloat fbDetail = fbSampleDetail();\ndiffuseColor.rgb *= 1.0 + (fbDetail - 0.5) * detailColor;',
       )
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${TINT_APPLY}`)
       .replace(
         '#include <roughnessmap_fragment>',
         '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (1.0 + (fbDetail - 0.5) * detailRough), 0.04, 1.0);',

@@ -1,6 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { Spherical, Vector3, type DirectionalLight, type Group, type Object3D } from 'three'
+import { navStore } from '../app/nav'
 import { currentTarget } from '../game/combat/target'
 import { cameraInput } from '../game/input/cameraInput'
 import { playerState } from '../game/playerState'
@@ -39,6 +40,12 @@ export function CameraFollow() {
 
   useFrame((_, delta) => {
     if (!controls) return
+    // menus are directed by SceneDirector; follow only during a fight
+    if (navStore.get().screen !== 'fight') {
+      last.current.copy(controls.target)
+      pan.current.set(0, 0, 0)
+      return
+    }
     const dt = Math.min(delta, 1 / 20)
     const { desired, delta: d } = tmp.current
     // whatever moved the target since our last frame was the user panning

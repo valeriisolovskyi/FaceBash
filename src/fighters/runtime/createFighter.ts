@@ -12,6 +12,7 @@ import {
   Skeleton,
   SkinnedMesh,
   SphereGeometry,
+  type Material,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import type { FighterDefinition } from '../definitions'
@@ -26,7 +27,8 @@ import {
   type FaceView,
 } from './faceFit'
 import { addEyeFaceUV, FaceMapper } from './faceMapping'
-import { createFighterMaterials, disposeMaterials } from './materials'
+import type { LookChange, LookSlot } from '../../app/catalog'
+import { createFighterMaterials, disposeMaterials, type TintUniforms } from './materials'
 import { StancePoser, type PoseLayer } from './stance'
 
 export interface FighterInstance {
@@ -39,6 +41,8 @@ export interface FighterInstance {
   fitFace(views: FaceView[], opts: FaceFitOptions, ctx: FaceFitContext): Promise<FaceFitResult>
   /** Restores the original face, head shape and skin. */
   resetFace(): void
+  /** Applies costume looks (recolour / hide parts). */
+  setLooks(looks: Partial<Record<LookSlot, LookChange>>): void
   dispose(): void
 }
 
@@ -119,6 +123,38 @@ export function createFighter(data: FighterMeshData, def: FighterDefinition): Fi
   buckle.castShadow = true
   bones.hips.add(buckle)
 
+  // ---- costume looks: recolour / hide parts without regenerating geometry ----
+  const pal = def.costume.palette
+  const lum = (hex: string) => {
+    const [r, g, b] = hexToLinear(hex)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const SLOT_MATERIAL: Record<Exclude<LookSlot, 'buckle'>, { mat: keyof typeof materials; base: string }> = {
+    top: { mat: 'top', base: pal.top },
+    pants: { mat: 'pants', base: pal.pants },
+    belt: { mat: 'belt', base: pal.belt },
+    boots: { mat: 'boots', base: pal.boots },
+    gloves: { mat: 'gloves', base: pal.gloves },
+    headband: { mat: 'headband', base: pal.headband },
+    hair: { mat: 'hair', base: pal.hair },
+  }
+  const setLooks = (looks: Partial<Record<LookSlot, LookChange>>) => {
+    for (const [slot, { mat, base }] of Object.entries(SLOT_MATERIAL)) {
+      const tint = (materials[mat] as Material).userData.tint as TintUniforms | undefined
+      if (!tint) continue
+      const color = looks[slot as LookSlot]?.color
+      tint.tintAmount.value = color ? 1 : 0
+      if (color) {
+        const [r, g, b] = hexToLinear(color)
+        tint.tintColor.value.setRGB(r, g, b)
+        tint.tintBaseLum.value = Math.max(lum(base), 1e-3)
+      }
+    }
+    const band = meshByName('headband')
+    if (band) band.visible = !looks.headband?.hidden
+    materials.buckle.color.set(looks.buckle?.color ?? pal.buckle)
+  }
+
   const poser = new StancePoser(root, bones)
   poser.apply(0)
 
@@ -127,6 +163,7 @@ export function createFighter(data: FighterMeshData, def: FighterDefinition): Fi
     bones,
     skeleton,
     update: (t, layer) => poser.apply(t, layer),
+    setLooks,
     fitFace: (views, opts, ctx) => faceFitter.fit(views, opts, ctx),
     resetFace: () => faceFitter.reset(),
     dispose() {

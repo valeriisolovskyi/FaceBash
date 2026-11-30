@@ -6,7 +6,7 @@ import { ACTION_EVENT } from '../game/playerState'
 
 /** Compact guide for the active control mode (hidden on touch-only devices via CSS). */
 export function ControlsGuide() {
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   const mode = useControlMode()
   const info = MODE_INFO[mode]
   return (

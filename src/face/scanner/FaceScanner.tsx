@@ -4,6 +4,7 @@ import { createVideoTracker, preloadLandmarker, type FaceLandmarks, type VideoTr
 import { FACE_OVAL } from '../landmarkSets'
 import { assess, ISSUE_TEXT } from './quality'
 import { ScanSession, STEPS, type SessionStatus } from './scanSession'
+import { ArcadeButton, ArcadeSlider } from '../../ui/kit'
 
 type Phase = 'intro' | 'starting' | 'scanning' | 'processing' | 'done' | 'error'
 
@@ -53,9 +54,11 @@ function drawOverlay(c: HTMLCanvasElement, w: number, h: number, lm: FaceLandmar
   }
 }
 
-/** Camera-based face scanner: guided multi-view capture → 3D face on the fighter. */
-export function FaceScanner() {
-  const [open, setOpen] = useState(false)
+/**
+ * Camera-based face scanner panel: guided multi-view capture → 3D face on the
+ * fighter. Used by the Face Scanner screen; `onExit` leaves the screen.
+ */
+export function FaceScannerPanel({ onExit }: { onExit: () => void }) {
   const [phase, setPhase] = useState<Phase>('intro')
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<SessionStatus | null>(null)
@@ -90,9 +93,7 @@ export function FaceScanner() {
   }, [])
 
   useEffect(() => () => (stopCamera(), discardFrames()), [stopCamera, discardFrames])
-  useEffect(() => {
-    if (open) preloadLandmarker('VIDEO')
-  }, [open])
+  useEffect(() => preloadLandmarker('VIDEO'), [])
 
   const build = useCallback(
     async (session: ScanSession) => {
@@ -197,117 +198,122 @@ export function FaceScanner() {
     g.drawImage(t, 0, 0)
   }, [phase])
 
-  const close = () => {
+  const exit = () => {
     stopCamera()
     discardFrames()
-    setOpen(false)
-    setPhase((p) => (p === 'done' ? 'done' : 'intro'))
+    onExit()
   }
 
+  const live = phase === 'scanning' || phase === 'starting'
+  const stepIdx = status?.step ?? -1
+
   return (
-    <>
-      <button className="face-toggle" onClick={() => (open ? close() : setOpen(true))} aria-expanded={open}>
-        {open ? 'Close' : 'Scan face'}
-      </button>
-      {open && (
-        <div className="scanner" role="dialog" aria-label="Face scanner">
-          <div className="scanner-card">
-            <header>
-              <h2>Face scanner</h2>
-              <button className="icon" onClick={close} aria-label="Close scanner">
-                ✕
-              </button>
-            </header>
-
-            <div className="scanner-stage" data-active={phase === 'scanning' || phase === 'starting'}>
-              <video ref={videoRef} playsInline muted />
-              <canvas ref={overlayRef} />
-              {phase === 'scanning' && status && (
-                <div className="scanner-hud">
-                  <div className="instruction">
-                    <span className="step">
-                      {Math.min(status.step + 1, STEPS.length)}/{STEPS.length}
-                    </span>
-                    {status.instruction}
-                  </div>
-                  <div className={`hint ${status.good ? 'ok' : ''}`}>{status.hint ?? 'Capturing…'}</div>
-                  <div className="progress">
-                    <div style={{ width: `${Math.round(status.progress * 100)}%` }} />
-                  </div>
-                </div>
-              )}
-              {phase === 'starting' && <div className="scanner-msg">Starting camera…</div>}
-            </div>
-
-            {phase === 'intro' && (
-              <div className="scanner-body">
-                <ol className="scan-steps">
-                  {STEPS.map((s) => (
-                    <li key={s.id}>{s.instruction}</li>
-                  ))}
-                </ol>
-                <p className="hint">
-                  Your camera is used only after you press Start. Frames are processed on this device, never uploaded,
-                  and discarded as soon as your fighter face is built. The camera turns off automatically.
-                </p>
-                <label>
-                  Head shape match: {Math.round(shape * 100)}%
-                  <input type="range" min={0} max={1} step={0.05} value={shape} onChange={(e) => setShape(+e.target.value)} />
-                </label>
-                <label className="check">
-                  <input type="checkbox" checked={matchSkin} onChange={(e) => setMatchSkin(e.target.checked)} />
-                  Match body skin tone to face
-                </label>
-                <button className="primary" onClick={startScan} disabled={!ready}>
-                  {ready ? 'Start camera' : 'Fighter loading…'}
-                </button>
-              </div>
-            )}
-
-            {phase === 'processing' && <div className="scanner-body">Reconstructing your fighter face…</div>}
-
-            {phase === 'error' && (
-              <div className="scanner-body">
-                <p className="error">{error}</p>
-                <button className="primary" onClick={() => setPhase('intro')}>
-                  Back
-                </button>
-              </div>
-            )}
-
-            {phase === 'done' && (
-              <div className="scanner-body">
-                <div className="result">
-                  <canvas ref={resultRef} />
-                  <p className="hint">
-                    Your face is on the fighter. Close the scanner and orbit the camera to inspect it from every angle.
-                  </p>
-                </div>
-                {warnings.map((w) => (
-                  <p key={w} className="warn">
-                    {w}
-                  </p>
-                ))}
-                <div className="row">
-                  <button className="primary" onClick={startScan}>
-                    Rescan
-                  </button>
-                  <button
-                    onClick={() => {
-                      faceStore.reset()
-                      setPhase('intro')
-                    }}
-                    disabled={!applied}
-                  >
-                    Reset face
-                  </button>
-                  <button onClick={close}>Done</button>
-                </div>
-              </div>
-            )}
+    <div className="scan-layout">
+      <div className={`scan-stage plate ${live ? 'live' : ''}`}>
+        <video ref={videoRef} playsInline muted />
+        <canvas ref={overlayRef} />
+        {!live && (
+          <div className="scan-idle">
+            <svg viewBox="0 0 200 260" className="scan-guide" aria-hidden="true">
+              <ellipse cx="100" cy="120" rx="62" ry="84" />
+              <line x1="62" y1="108" x2="138" y2="108" />
+              <line x1="100" y1="80" x2="100" y2="170" />
+            </svg>
+            <span>
+              {phase === 'processing'
+                ? 'RECONSTRUCTING FACE…'
+                : phase === 'done'
+                  ? 'SCAN COMPLETE'
+                  : 'ALIGN YOUR FACE IN THE GUIDE'}
+            </span>
           </div>
+        )}
+        {phase === 'scanning' && status && (
+          <div className="scan-hud">
+            <div className="scan-instruction">{status.instruction}</div>
+            <div className={`scan-hint ${status.good ? 'ok' : ''}`}>{status.hint ?? 'Capturing…'}</div>
+          </div>
+        )}
+        {phase === 'starting' && <div className="scan-msg">STARTING CAMERA…</div>}
+        <div className="scan-meter" aria-label="Scan progress">
+          <div style={{ width: `${Math.round((phase === 'done' ? 1 : (status?.progress ?? 0)) * 100)}%` }} />
         </div>
-      )}
-    </>
+      </div>
+
+      <div className="scan-side">
+        <div className={`privacy-chip ${live ? 'on' : ''}`} role="status">
+          <span className="dot" />
+          {live ? 'CAMERA LIVE' : 'CAMERA OFF'} · processed on this device · never uploaded
+        </div>
+
+        <ol className="scan-checklist">
+          {STEPS.map((s, i) => (
+            <li
+              key={s.id}
+              className={phase === 'done' || i < stepIdx ? 'done' : i === stepIdx && phase === 'scanning' ? 'current' : ''}
+            >
+              <span className="n">{i + 1}</span>
+              {s.instruction}
+            </li>
+          ))}
+        </ol>
+
+        {phase === 'intro' && (
+          <>
+            <ArcadeSlider label="Head shape match" value={shape} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onChange={setShape} />
+            <label className="arcade-check">
+              <input type="checkbox" checked={matchSkin} onChange={(e) => setMatchSkin(e.target.checked)} />
+              <span>Match body skin tone to face</span>
+            </label>
+            <ArcadeButton variant="primary" onClick={startScan} disabled={!ready} autoFocus>
+              {ready ? 'Scan my face' : 'Fighter loading…'}
+            </ArcadeButton>
+          </>
+        )}
+        {phase === 'processing' && <p className="scan-note">Building your 3D fighter face from the captured views…</p>}
+        {phase === 'error' && (
+          <>
+            <p className="scan-error">{error}</p>
+            <ArcadeButton variant="primary" onClick={() => setPhase('intro')}>
+              Try again
+            </ArcadeButton>
+          </>
+        )}
+        {phase === 'done' && (
+          <>
+            <div className="scan-result">
+              <canvas ref={resultRef} />
+              <p>Your face is on the fighter. Drag to orbit and inspect it.</p>
+            </div>
+            {warnings.map((w) => (
+              <p key={w} className="scan-warn">
+                {w}
+              </p>
+            ))}
+            <div className="btn-row">
+              <ArcadeButton variant="primary" onClick={exit}>
+                Apply
+              </ArcadeButton>
+              <ArcadeButton onClick={startScan}>Rescan</ArcadeButton>
+              <ArcadeButton
+                variant="ghost"
+                onClick={() => {
+                  faceStore.reset()
+                  setPhase('intro')
+                }}
+                disabled={!applied}
+              >
+                Discard
+              </ArcadeButton>
+            </div>
+          </>
+        )}
+        {(phase === 'intro' || phase === 'error') && applied && (
+          <ArcadeButton variant="ghost" onClick={() => faceStore.reset()}>
+            Remove scanned face
+          </ArcadeButton>
+        )}
+      </div>
+    </div>
   )
 }
